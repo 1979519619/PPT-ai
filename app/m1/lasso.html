@@ -1,25 +1,93 @@
 <!DOCTYPE html>
-<html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; connect-src 'none'; font-src 'self' data:"><style>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; connect-src 'none'; font-src 'self' data:">
+<link rel="stylesheet" href="ui.css">
+<style>
 html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000;cursor:crosshair;user-select:none;touch-action:none}
 canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
-#bar{position:absolute;left:50%;top:12px;transform:translateX(-50%);z-index:10;box-sizing:border-box;max-width:calc(100% - 24px);background:rgba(17,24,39,.96);color:#e5e7eb;font:15px "Microsoft YaHei",sans-serif;padding:10px 14px;border-radius:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:center;cursor:default;touch-action:none}
-#hint{flex:1 1 260px;line-height:1.5}
-button{border:0;border-radius:8px;min-width:64px;min-height:48px;padding:9px 16px;background:#374151;color:#fff;cursor:pointer;font:16px "Microsoft YaHei",sans-serif;touch-action:manipulation}
-button.p{background:#2563eb}button:focus-visible{outline:3px solid #93c5fd;outline-offset:2px}button:disabled{opacity:.45;cursor:default}
-#cnt{color:#93c5fd;font-weight:700;white-space:nowrap}
+#palette{
+  position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:10;
+  width:max-content;max-width:calc(100% - 12px);transition:opacity 120ms var(--ease);
+}
+#palette.bottom{top:auto;bottom:10px}
+#palette.drawing{opacity:.12;pointer-events:none}
+#bar,#hint{
+  color:var(--text);background:var(--glass);border:1px solid var(--line);
+  box-shadow:var(--shadow);backdrop-filter:blur(18px) saturate(150%);
+}
+#bar{
+  display:flex;align-items:center;gap:2px;padding:4px;border-radius:27px;
+  white-space:nowrap;cursor:default;animation:appear 180ms var(--ease);
+}
+@keyframes appear{from{opacity:0;transform:translateY(-5px) scale(.98)}}
+button{
+  display:inline-flex;align-items:center;justify-content:center;gap:5px;
+  border:0;border-radius:22px;min-width:44px;min-height:44px;padding:0 12px;
+  font:inherit;font-size:14px;font-weight:550;background:transparent;color:var(--text);
+  cursor:pointer;touch-action:manipulation;transition:background-color 140ms var(--ease),transform 120ms var(--ease);
+}
+button svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+button:disabled{opacity:.45;cursor:default}
+button:enabled:active{transform:scale(.95)}
+@media (hover:hover){button:enabled:hover{background:var(--fill)}}
+#dock{gap:7px;padding:0 9px}
+#dock svg{width:15px;color:var(--muted)}
+#cnt{color:var(--blue);font-weight:650;font-size:13px;font-variant-numeric:tabular-nums}
+.separator{width:1px;height:20px;margin:0 4px;background:var(--line)}
+#done{background:var(--accent);color:white;font-weight:650;padding:0 16px}
+#done:disabled{background:var(--fill);color:var(--muted);opacity:1}
+#cancel{color:var(--blue)}
+#hint{
+  display:none;position:absolute;top:calc(100% + 7px);left:50%;transform:translateX(-50%);
+  width:max-content;max-width:min(480px,calc(100vw - 20px));border-radius:15px;
+  padding:7px 13px;font-size:13px;line-height:1.55;text-align:center;overflow-wrap:anywhere;pointer-events:none;
+}
+#palette.bottom #hint{top:auto;bottom:calc(100% + 7px)}
+#hint.status,#bar:has(#dock:focus-visible) + #hint{display:block}
+@media (hover:hover){#bar:has(#dock:hover) + #hint{display:block}}
+#palette.drawing #hint{display:none}
+@media(max-width:460px){
+  #bar{gap:1px}
+  button{padding:0 9px}
+  button:not(#dock) svg{display:none}
+  #done{padding:0 12px}
+  #dock{padding:0 7px;gap:5px}
+}
+@media(max-width:370px){
+  .separator{margin:0 2px}
+  button,#done{padding:0 7px}
+  #dock{gap:4px;padding:0 5px}
+  #dock svg{display:none}
+}
 </style></head><body>
 <canvas id="bg"></canvas><canvas id="fg"></canvas>
-<div id="bar" role="toolbar" aria-label="圈选操作">
-  <span id="hint">画圈选取完整区域，松手后可继续，最多 5 区。Enter 完成 · Ctrl+Z 撤销 · Esc 取消</span>
-  <span id="cnt">0 / 5 区</span>
-  <button id="undo">撤销</button><button id="clear">清空</button>
-  <button class="p" id="done">完成</button><button id="cancel">取消</button>
+<div id="palette">
+  <div id="bar" role="toolbar" aria-label="圈选操作" aria-describedby="hint">
+    <button id="dock" aria-describedby="hint">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5.5 7 4.5-4.5L14.5 7m-9 6 4.5 4.5 4.5-4.5"/></svg>
+      <span id="purpose">提问</span><span id="cnt" aria-live="polite">0 / 5 区</span>
+    </button>
+    <span class="separator" aria-hidden="true"></span>
+    <button id="undo" title="撤销上一个选区 (Ctrl+Z)" aria-keyshortcuts="Control+Z" disabled>
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 3 2 8l5 5M3 8h8a6 6 0 0 1 6 6v2"/></svg>撤销
+    </button>
+    <button id="clear" title="清空选区 (C)" aria-keyshortcuts="C" disabled>
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 5h16M7 5V3.5A1.5 1.5 0 0 1 8.5 2h3A1.5 1.5 0 0 1 13 3.5V5M4 5l.8 11a2 2 0 0 0 2 2h6.4a2 2 0 0 0 2-2L16 5M8 8.5v6m4-6v6"/></svg>清空
+    </button>
+    <button id="done" title="完成 (Enter)" aria-keyshortcuts="Enter" disabled>
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m3 10 5 5L17 5"/></svg>完成
+    </button>
+    <button id="cancel" title="取消 (Esc)" aria-keyshortcuts="Escape">取消</button>
+  </div>
+  <div id="hint" role="status"></div>
 </div>
 <script>
 const MAX_LOOPS = 5;
 const bg = document.getElementById('bg'), fg = document.getElementById('fg');
 const bctx = bg.getContext('2d'), fctx = fg.getContext('2d');
 const cntEl = document.getElementById('cnt'), hintEl = document.getElementById('hint');
+const palette = document.getElementById('palette'), dock = document.getElementById('dock');
+const purposeEl = document.getElementById('purpose');
+let paintFrame = 0;
 let img = null, loops = [], cur = null, pointerId = null, mode = 'ask', completed = false, closing = false;
 let expectedBounds = null, nativeCoverageOk = null, lastViewportKey = '', viewportVersion = 0, initVersion = 0, hintError = '';
 const MAX_VIEWPORT_ATTEMPTS = 4, VIEWPORT_RETRY_MS = 160;
@@ -33,14 +101,20 @@ function viewportReady(){
     Math.abs(clientH()-expectedBounds.height)<=2 && nativeCoverageOk===true;
 }
 function baseHint(){
-  return mode==='place'?'拖出回答放置区域，松手后点完成。Enter 完成 · Esc 取消':
-    mode==='translate'?'圈选要翻译的完整文字区域，最多 5 区。Enter 完成 · Ctrl+Z 撤销 · Esc 取消':
-      '画圈选取完整区域，松手后可继续，最多 5 区。Enter 完成 · Ctrl+Z 撤销 · Esc 取消';
+  const action=mode==='place'?'拖框指定回答位置。':mode==='translate'?'圈选完整文字，最多 5 区。':'画圈选取内容，最多 5 区。';
+  return action+(palette.classList.contains('bottom')?'点按移到顶部。':'点按移到底部。')+
+    ' Ctrl+Z 撤销 · C 清空 · Enter 完成 · Esc 取消';
 }
 function updateHint(){
-  hintEl.textContent=!viewportReady()?(hintError || (nativeCoverageOk===false?'屏幕覆盖核对未通过，暂不能完成。请按 Esc 取消，并记录本页完整截图。':'屏幕范围正在调整，暂不能完成圈选。请稍候，或按 Esc 取消。')):
-    completed&&!closing?'正在确认选区，请稍候。按 Esc 可取消。':hintError||baseHint();
+  const status=!viewportReady()?(hintError || (nativeCoverageOk===false?'屏幕覆盖核对未通过，暂不能完成。请按 Esc 取消，并记录本页完整截图。':'屏幕范围正在调整，暂不能完成圈选。请稍候，或按 Esc 取消。')):
+    completed&&!closing?'正在确认选区，请稍候。按 Esc 可取消。':hintError;
+  const hint=status||baseHint();
+  if(hintEl.textContent!==hint)hintEl.textContent=hint;
+  hintEl.classList.toggle('status',!!status);
+  const action=palette.classList.contains('bottom')?'移到顶部':'移到底部';
+  dock.setAttribute('aria-label',purposeEl.textContent+'，'+cntEl.textContent+'，将工具条'+action);
 }
+dock.onclick=()=>{palette.classList.toggle('bottom');updateHint();};
 function clearViewportRetry(){clearTimeout(viewportRetryTimer);viewportRetryTimer=null;}
 function retryViewport(version,initialization){
   if(closing || initialization!==initVersion || version!==viewportVersion || viewportReady())return;
@@ -116,14 +190,35 @@ function drawLoop(pts,closed){
   if(pts.length<2)return;
   const first=toView(pts[0]);fctx.beginPath();fctx.moveTo(first.x,first.y);
   for(let i=1;i<pts.length;i++){const p=toView(pts[i]);fctx.lineTo(p.x,p.y);}
-  if(closed){fctx.closePath();fctx.fill();}fctx.stroke();
+  if(closed){fctx.closePath();fctx.fillStyle='rgba(0,112,245,.08)';fctx.fill();}
+  fctx.lineWidth=4;fctx.strokeStyle='rgba(255,255,255,.82)';fctx.stroke();
+  fctx.lineWidth=2.25;fctx.strokeStyle='#066be6';fctx.stroke();
 }
-function redraw(){
+// Selection marks live entirely on the foreground canvas. cropLoop uses img.
+function drawNumber(pts,index){
+  const rect=bounds(pts);if(!rect)return;
+  const corner=toView(rect);
+  const x=Math.max(13,Math.min(clientW()-13,corner.x-3));
+  const y=Math.max(13,Math.min(clientH()-13,corner.y-3));
+  fctx.beginPath();fctx.arc(x,y,10,0,2*Math.PI);
+  fctx.fillStyle='#066be6';fctx.fill();fctx.lineWidth=1.8;fctx.strokeStyle='#fff';fctx.stroke();
+  fctx.font='600 13px "Segoe UI",sans-serif';fctx.fillStyle='#fff';
+  fctx.textAlign='center';fctx.textBaseline='middle';fctx.fillText(String(index+1),x,y);
+}
+function paintSelection(){
+  paintFrame=0;
   fctx.clearRect(0,0,clientW(),clientH());
-  fctx.lineWidth=3;fctx.strokeStyle='#2563eb';fctx.fillStyle='rgba(37,99,235,.12)';
+  fctx.lineJoin='round';fctx.lineCap='round';
   for(const loop of loops)drawLoop(loop,true);
   if(cur && cur.length>1)drawLoop(cur,mode==='place');
-  cntEl.textContent=loops.length+' / '+(mode==='place'?1:MAX_LOOPS)+' 区';
+  if(mode!=='place')loops.forEach(drawNumber);
+}
+function redraw(){
+  if(paintFrame)cancelAnimationFrame(paintFrame);
+  paintSelection();
+  const count=loops.length+' / '+(mode==='place'?1:MAX_LOOPS)+' 区';
+  if(cntEl.textContent!==count)cntEl.textContent=count;
+  document.getElementById('undo').disabled=document.getElementById('clear').disabled=completed||closing||loops.length===0;
   document.getElementById('done').disabled=completed||closing||loops.length===0||!viewportReady();
   updateHint();
 }
@@ -145,6 +240,7 @@ function finishPointer(commit,e){
   }
   if(commit && cur && bounds(cur) && loops.length<(mode==='place'?1:MAX_LOOPS))loops.push(cur);
   cur=null;
+  palette.classList.remove('drawing');
   if(fg.hasPointerCapture(id))fg.releasePointerCapture(id);
   redraw();
 }
@@ -154,14 +250,15 @@ fg.addEventListener('pointerdown',e=>{
   if(rect.width<=0||rect.height<=0||e.clientX<rect.left||e.clientY<rect.top||e.clientX>rect.right||e.clientY>rect.bottom)return;
   hintError='';
   e.preventDefault();pointerId=e.pointerId;cur=[toSource(e)];
-  try{fg.setPointerCapture(e.pointerId);}catch(_){pointerId=null;cur=null;}
+  try{fg.setPointerCapture(e.pointerId);palette.classList.add('drawing');}catch(_){pointerId=null;cur=null;}
 });
 fg.addEventListener('pointermove',e=>{
   if(pointerId!==e.pointerId || !cur)return;
   e.preventDefault();const point=toSource(e);
   if(mode==='place')cur=rectangle(cur[0],point);
   else{const previous=toView(cur[cur.length-1]),next=toView(point);if(Math.hypot(next.x-previous.x,next.y-previous.y)<3)return;cur.push(point);}
-  redraw();
+  // Keep every sampled point while coalescing high-rate pen events per frame.
+  if(!paintFrame)paintFrame=requestAnimationFrame(paintSelection);
 });
 fg.addEventListener('pointerup',e=>{e.preventDefault();finishPointer(true,e);});
 fg.addEventListener('pointercancel',e=>finishPointer(false,e));
@@ -182,6 +279,7 @@ document.getElementById('clear').onclick=clear;
 document.getElementById('cancel').onclick=cancel;
 document.getElementById('done').onclick=complete;
 document.addEventListener('keydown',e=>{
+  if(e.key==='Enter' && e.target instanceof HTMLButtonElement && e.target.matches(':focus-visible'))return;
   if(e.key==='Enter'){e.preventDefault();finishPointer(true);complete();}
   else if(e.key==='Escape'){e.preventDefault();cancel();}
   else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();undo();}
@@ -229,6 +327,7 @@ window.m1.onLassoInit(({dataUrl,mode:requestedMode,expectedBounds:expected}={})=
   expectedBounds=validExpected(expected)?{width:expected.width,height:expected.height}:null;
   nativeCoverageOk=null;lastViewportKey='';viewportVersion++;
   mode=['ask','translate','place'].includes(requestedMode)?requestedMode:'ask';
+  purposeEl.textContent=mode==='place'?'放置':mode==='translate'?'翻译':'提问';
   updateHint();
   const next=new Image();img=next;
   next.onload=()=>{if(img===next)sizeCanvas();};

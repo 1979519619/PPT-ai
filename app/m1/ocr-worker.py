@@ -1,8 +1,7 @@
-"""One-shot CPU OCR worker. No files containing screenshots or text are created."""
+"""CPU OCR worker. Only the model engine is reused between framed requests."""
 import base64
 import contextlib
 import hashlib
-import io
 import json
 import math
 import os
@@ -11,6 +10,7 @@ import socket
 import sys
 
 MAX_INPUT = 48 * 1024 * 1024
+MAX_OUTPUT = 2 * 1024 * 1024
 STAGE = "verify-resources"
 MODELS = {
     "ch_PP-OCRv4_det_mobile.onnx": "d2a7720d45a54257208b1e13e36a8479894cb74155a5efe29462512d42f49da9",
@@ -24,8 +24,9 @@ def deny_network(*_args, **_kwargs):
     raise RuntimeError("本地识别禁止联网或自动下载资源")
 
 
-def run():
+def load_engine():
     global STAGE
+    STAGE = "verify-resources"
     runtime = Path(sys.argv[1]).resolve()
     model_dir = runtime / "models"
     for name, expected in MODELS.items():
@@ -48,8 +49,6 @@ def run():
     DownloadFile.run = staticmethod(deny_network)
     import onnxruntime
     onnxruntime.disable_telemetry_events()
-    import cv2
-    import numpy as np
 
     params = {
         "Global.log_level": "critical",
@@ -73,17 +72,14 @@ def run():
         params[f"{section}.model_type"] = ModelType.MOBILE
         params[f"{section}.ocr_version"] = OCRVersion.PPOCRV4
     STAGE = "initialize-engine"
-    engine = RapidOCR(params=params)
+    return RapidOCR(params=params)
 
-    STAGE = "read-input"
-    raw = sys.stdin.buffer.read(MAX_INPUT + 1)
-    if len(raw) > MAX_INPUT:
-        raise RuntimeError("本地识别输入过大")
-    payload = json.loads(raw)
-    if payload.get("version") != 1 or not isinstance(payload.get("regions"), list) or len(payload["regions"]) > 5:
-        raise RuntimeError("本地识别输入格式异常")
+
+def recognize(engine, regions):
+    import cv2
+    import numpy as np
     results = []
-    for region in payload["regions"]:
+    for region in regions:
         identifier = str(region.get("id", ""))
         try:
             encoded = region.get("png")
@@ -112,19 +108,61 @@ def run():
             results.append({"id": identifier, "lines": lines})
         except Exception:
             results.append({"id": identifier, "lines": [], "error": "该选区无法识别，请重新圈选或校正原文"})
-    return {"ok": True, "regions": results}
+    return results
+
+
+def serve_one(engine, startup_failure, inbox, outbox):
+    # Keep the request's bytes, decoded arrays and result in this stack frame.
+    # Drop all these references before the next blocking read.
+    global STAGE
+    STAGE = "read-input"
+    raw = inbox.readline(MAX_INPUT + 2)
+    if not raw:
+        return None
+    request_id = None
+    try:
+        if len(raw) > MAX_INPUT + 1 or not raw.endswith(b"\n"):
+            raise ValueError("invalid frame")
+        payload = json.loads(raw)
+        del raw
+        request_id = payload.get("requestId")
+        regions = payload.get("regions")
+        if (payload.get("version") != 2 or type(request_id) is not int or request_id < 1
+                or not isinstance(regions, list) or not 1 <= len(regions) <= 5):
+            raise ValueError("invalid request")
+        if startup_failure is not None:
+            STAGE = startup_failure
+            raise RuntimeError("engine unavailable")
+        STAGE = "recognize"
+        result = recognize(engine, regions)
+        STAGE = "encode-output"
+        data = json.dumps({"version": 2, "requestId": request_id, "ok": True, "regions": result},
+                          ensure_ascii=False, allow_nan=False).encode("utf-8")
+        if len(data) > MAX_OUTPUT:
+            STAGE = "output-limit"
+            raise ValueError("response too large")
+    except Exception:
+        data = json.dumps({"version": 2, "requestId": request_id if type(request_id) is int else None,
+                           "ok": False, "code": "ocr-" + STAGE}).encode("utf-8")
+        engine = None
+    outbox.write(data + b"\n")
+    outbox.flush()
+    return engine
 
 
 if __name__ == "__main__":
-    # Some third-party code writes diagnostics to stdout. Keep the protocol
-    # separate and suppress upstream output rather than persisting it.
-    try:
-        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-            response = run()
-        exit_code = 0
-    except Exception:
-        response = {"ok": False, "code": "ocr-" + STAGE, "error": "本地文字识别组件无法初始化，请检查资源是否完整"}
-        exit_code = 1
-    sys.stdout.buffer.write(json.dumps(response, ensure_ascii=False, allow_nan=False).encode("utf-8"))
-    sys.stdout.buffer.flush()
-    raise SystemExit(exit_code)
+    # Suppress third-party diagnostics without retaining them in a growing buffer.
+    protocol = sys.stdout.buffer
+    with open(os.devnull, "w", encoding="utf-8") as sink:
+        with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
+            # Warm up immediately. If loading fails, report only the stage
+            # when a real request arrives, with that request's own identifier.
+            failure = None
+            try:
+                model = load_engine()
+            except Exception:
+                model, failure = None, STAGE
+            while True:
+                model = serve_one(model, failure, sys.stdin.buffer, protocol)
+                if model is None:
+                    break

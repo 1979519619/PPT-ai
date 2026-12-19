@@ -33,7 +33,10 @@ const t2s = require('opencc-js').Converter({ from: 'tw', to: 'cn' });
 const ALLOW_CH = /[\u4e00-\u9fffA-Za-z0-9\s，。、；：？！“”‘’（）《》【】—…·+\-*/=<>±×÷≠≈≤≥∞√∫∑πΠΔδθαβγμωΩ°′″%.,:;!?()\[\]{}]/;
 const HALLU = /(字幕|点赞|订阅|转发|打赏|明镜|栏目|感谢观看|请不吝|视频|频道|音乐|♪|orz)/i;
 const CN_NUM = '一二三四五六七八九';
-const preferences = () => ({ preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true });
+const motionOptions = new Set(['system', 'gentle', 'off']);
+let motion = 'system';
+const preferences = () => ({ preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true,
+  additionalArguments: ['--ppt-ai-motion=' + motion] });
 const screenPreferences = () => ({ ...preferences(), zoomFactor: 1, partition: 'ppt-ai-screen-surfaces' });
 const TEXT_COLORS = new Set(['#000000', '#FFFFFF', '#2563EB']);
 let pet, panel, overlay, settingsWin, tray, detector, managedAsr;
@@ -85,19 +88,35 @@ function clampBounds(value, work = screen.getPrimaryDisplay().workArea) {
   return { x: Math.round(Math.max(work.x, Math.min(value.x, work.x + work.width - width))),
     y: Math.round(Math.max(work.y, Math.min(value.y, work.y + work.height - height))), width, height };
 }
+// The visible button and its small status bubble share one transparent window.
+// Keep the obstacle used by automatic placement aligned with pet.html.
+const petButton = { x: 20, y: 6, width: 56, height: 56 };
+const petSize = { width: 96, height: 88 };
 function clampPetBounds(value) {
-  const work = screen.getPrimaryDisplay().workArea, width = 96, height = 112;
+  const work = screen.getPrimaryDisplay().workArea, { width, height } = petSize;
   return { x: Math.round(Math.max(work.x, Math.min(value.x, work.x + work.width - width))),
     y: Math.round(Math.max(work.y, Math.min(value.y, work.y + work.height - height))), width, height };
 }
 function petVisibleBounds() {
   const rect = pet.getBounds();
-  return { x: rect.x + 8, y: rect.y + 8, width: 80, height: 80 };
+  return { ...petButton, x: rect.x + petButton.x, y: rect.y + petButton.y };
 }
 function showPet() { if (pet && !pet.isDestroyed() && !petHidden && !lassoWin && !openingLasso && !captureDepth && !quitting) pet.showInactive(); }
 function petStatus(text = '') {
-  if (pet && !pet.isDestroyed()) try { pet.setShape([{ x: 8, y: 8, width: 80, height: 80 }, ...(text ? [{ x: 4, y: 90, width: 88, height: 22 }] : [])]); } catch (_) {}
+  if (pet && !pet.isDestroyed()) try {
+    pet.setShape([{ x: 15, y: 1, width: 66, height: 66 }, ...(text ? [{ x: 2, y: 65, width: 92, height: 22 }] : [])]);
+  } catch (_) {}
   sendReady(pet, 'm1:petStatus', { text });
+}
+// Fixed presets avoid resize loops from streaming text. A user resize wins
+// for the rest of this session and never triggers automatic recentering.
+const panelHeights = new Map([['write', 296], ['photo', 434], ['photos', 506], ['translate', 598], ['answer', 398]]);
+let panelResized = false;
+function fitPanel(mode) {
+  if (!panelHeights.has(mode) || panelResized || !panel || panel.isDestroyed() || panel.isMaximized()) return;
+  const previous = panel.getBounds();
+  const next = clampBounds({ ...previous, height: panelHeights.get(mode) });
+  if (previous.height !== next.height || previous.y !== next.y) panel.setBounds(next);
 }
 function showPanel() {
   if (!panel || panel.isDestroyed()) return;
@@ -138,18 +157,21 @@ app.on('web-contents-created', (_event, contents) => {
 });
 function makeWindows() {
   const work = screen.getPrimaryDisplay().workArea;
-  pet = new BrowserWindow({ width: 96, height: 112, frame: false, transparent: true, alwaysOnTop: true,
+  const config = loadSettings();
+  if (motionOptions.has(config.motion)) motion = config.motion;
+  pet = new BrowserWindow({ ...petSize, frame: false, transparent: true, alwaysOnTop: true,
     skipTaskbar: true, focusable: false, resizable: false, hasShadow: false, webPreferences: preferences() });
   pet.setAlwaysOnTop(true, 'screen-saver'); pet.loadFile(path.join(__dirname, 'pet.html'));
-  const saved = loadSettings().petPosition;
+  const saved = config.petPosition;
   pet.setBounds(clampPetBounds({ x: Number.isFinite(saved?.x) ? saved.x : work.x + work.width - 106,
     y: Number.isFinite(saved?.y) ? saved.y : work.y + 40 }));
   pet.once('ready-to-show', showPet);
   petStatus();
-  panel = new BrowserWindow({ ...clampBounds({ x: work.x + work.width - 650, y: work.y + 50, width: 640, height: 650 }),
-    frame: true, title: appInfo().label, alwaysOnTop: true, skipTaskbar: false, show: false,
+  panel = new BrowserWindow({ ...clampBounds({ x: work.x + work.width - 526, y: work.y + 50, width: 432, height: panelHeights.get('write') }),
+    frame: false, title: appInfo().label, alwaysOnTop: true, skipTaskbar: false, show: false,
     minWidth: 320, minHeight: 280, resizable: true, webPreferences: preferences() });
   panel.setMenu(null); panel.loadFile(path.join(__dirname, 'panel.html')); panel.setAlwaysOnTop(true, 'screen-saver');
+  panel.on('will-resize', () => { panelResized = true; });
   panel.on('close', event => { if (!quitting) { event.preventDefault(); send(panel, 'm1:clear', { reason: '已关闭面板' }); stopJob(); panel.hide(); } });
   overlay = new BrowserWindow({ ...bounds(), frame: false, transparent: true, alwaysOnTop: true, show: false, fullscreen: true,
     skipTaskbar: true, resizable: false, hasShadow: false, thickFrame: false, webPreferences: screenPreferences() });
@@ -164,7 +186,7 @@ function openSettings() {
   send(panel, 'm1:stopAudio', {}); panel.hide(); overlay.hide();
   if (settingsWin && !settingsWin.isDestroyed()) { settingsWin.restore(); settingsWin.show(); settingsWin.focus(); return; }
   settingsWin = new BrowserWindow({ ...clampBounds({ x: screen.getPrimaryDisplay().workArea.x + 60,
-    y: screen.getPrimaryDisplay().workArea.y + 30, width: 780, height: 700 }),
+    y: screen.getPrimaryDisplay().workArea.y + 30, width: 552, height: 594 }),
     title: 'PPT-AI 设置', minWidth: 320, minHeight: 280, resizable: true, minimizable: true,
     autoHideMenuBar: true, alwaysOnTop: false, webPreferences: preferences() });
   settingsWin.setMenu(null); settingsWin.loadFile(path.join(__dirname, 'settings.html'));
@@ -202,7 +224,7 @@ function makeTray() {
   tray.on('click', () => { petHidden = false; showPet(); });
   tray.on('right-click', () => tray.popUpContextMenu(Menu.buildFromTemplate(menuTemplate())));
 }
-async function captureScreen() {
+async function captureScreen({ preview = false } = {}) {
   captureDepth++;
   let captured = false;
   const windows = [pet, panel, overlay, settingsWin].filter(w => w && !w.isDestroyed() && w.isVisible());
@@ -231,7 +253,10 @@ async function captureScreen() {
     log('CAPTURE_GEOMETRY pixels=' + pixelSize.width + 'x' + pixelSize.height +
       ' bounds=' + displayBounds.width + 'x' + displayBounds.height + ' scale=' + display.scaleFactor);
     captured = true;
-    return { image, pixelSize, bounds: displayBounds, windows };
+    // Only the lasso renderer needs a data URL. Reuse the validated bytes
+    // instead of re-encoding the whole decoded desktop a second time.
+    return { image, pixelSize, bounds: displayBounds, windows,
+      preview: preview ? 'data:image/png;base64,' + png.toString('base64') : undefined };
   } catch (error) { windows.forEach(w => { if (!w.isDestroyed() && w !== pet) w.showInactive(); }); throw error; }
   finally { captureDepth = Math.max(0, captureDepth - 1); if (!captured) showPet(); }
 }
@@ -248,7 +273,10 @@ async function openLasso(mode = 'ask', placeIndex = null) {
   const context = { ...sourceContext(), ...visibility, mode, placeIndex };
   openingLasso = true;
   try {
-    const snapshot = await captureScreen();
+    // Load local models while the user draws. No image is sent to the worker
+    // until a valid translation selection has been confirmed.
+    if (mode === 'translate') getLocalOCR().prepare();
+    const snapshot = await captureScreen({ preview: true });
     if (context.epoch !== epoch || quitting) { restoreCapture(snapshot); return { ok: false, error: '画面已变化，请重新圈选' }; }
     const displayBounds = snapshot.bounds;
     lassoContext = { ...context, bounds: displayBounds, imageSize: snapshot.pixelSize,
@@ -260,7 +288,7 @@ async function openLasso(mode = 'ask', placeIndex = null) {
     bindScreenSurface(lassoWin, { log });
     const win = lassoWin; win.setMenu(null); win.setAlwaysOnTop(true, 'screen-saver'); win.loadFile(path.join(__dirname, 'lasso.html'));
     win.once('ready-to-show', () => { if (lassoWin !== win) return; win.show(); coverScreen(win, screen.getPrimaryDisplay(), log); win.focus();
-      send(win, 'm1:lassoInit', { dataUrl: snapshot.image.toDataURL(), mode, expectedBounds: displayBounds }); });
+      send(win, 'm1:lassoInit', { dataUrl: snapshot.preview, mode, expectedBounds: displayBounds }); });
     win.on('closed', () => { if (lassoWin === win) { lassoWin = null; lassoContext = null; showPet(); } });
     return { ok: true };
   } catch (error) { log('CAPTURE_ERR'); showPanel(); sendReady(panel, 'm1:notice', { error: error.message }); return { ok: false, error: error.message }; }
@@ -286,14 +314,17 @@ function sourcesForPanel(selected) {
       error: source?.error || '', mode: source?.text ? 'text' : 'image' };
   }) };
 }
+function getLocalOCR() {
+  localOCR ||= createLocalOCR({ app, resourcesPath: process.resourcesPath, log });
+  return localOCR;
+}
 async function prepareTranslationSelection(selected) {
   const signal = selected.prepareCtrl.signal;
   const regions = selected.images.map(image => ({ id: image.id, rect: image.rect }));
   const stillCurrent = () => selection === selected && selected.epoch === epoch && !signal.aborted;
   try {
-    localOCR ||= createLocalOCR({ app, resourcesPath: process.resourcesPath, log });
     const outcomes = await Promise.allSettled([
-      localOCR.recognize({ image: selected.snapshot.image, bounds: selected.snapshot.bounds, regions, signal, snapshotId: selected.id }),
+      getLocalOCR().recognize({ image: selected.snapshot.image, bounds: selected.snapshot.bounds, regions, signal, snapshotId: selected.id }),
       extractNativeText({ regions, screenBounds: selected.snapshot.bounds, pixelSize: selected.snapshot.pixelSize,
         context: retainedContext(selected), signal, snapshotId: selected.id, app, resourcesPath: process.resourcesPath, ownerPid: process.pid })
     ]);
@@ -531,7 +562,8 @@ async function placeCompleted(job, result) {
         excluded: petHidden ? [] : [petVisibleBounds()],
         measure: requests => measureTranslationText(requests, job.ctrl.signal), signal: job.ctrl.signal });
       if (job.context.epoch !== epoch || currentJob !== job) return 'panel';
-      snapshot = await captureScreen();
+      // A panel-only result has no overlay position or source to revalidate.
+      if (layout.cards.length) snapshot = await captureScreen();
       if (job.context.epoch !== epoch || currentJob !== job) return 'panel';
       const placed = [], missing = [...layout.missing];
       for (const card of layout.cards) {
@@ -726,6 +758,10 @@ function installIpc() {
   });
   handle('m1:lassoDone', lassoDone); handle('m1:lassoCancel', () => { closeLasso(); return { ok: true }; });
   handle('m1:openSettings', () => { openSettings(); return { ok: true }; });
+  handle('m1:panelSize', (mode, event) => {
+    if (BrowserWindow.fromWebContents(event.sender) !== panel || !panelHeights.has(mode)) return false;
+    fitPanel(mode); return true;
+  });
   handle('m1:abort', () => { const job = currentJob; stopJob();
     if (job) send(panel, 'm1:done', { requestId: job.requestId, aborted: true, notice: '已停止' }); return { ok: true }; });
   handle('m1:clear', () => { clearAll(); return { ok: true }; });
@@ -842,10 +878,23 @@ function installIpc() {
     hasKey: !!getApiKey(), encrypted: !!loadSettings().apiKeyEnc, model: 'deepseek-flash',
     asrModel: path.basename(ASR_MODEL), asrMB: fs.existsSync(ASR_MODEL) ? Math.round(fs.statSync(ASR_MODEL).size / 1048576) : 0,
     asrThreads: ASR_THREADS, logsPath: OUT, settingsPath: path.join(app.getPath('userData'), 'settings.json'),
-    microphoneId: typeof loadSettings().microphoneId === 'string' ? loadSettings().microphoneId : '', ...appInfo(),
+    microphoneId: typeof loadSettings().microphoneId === 'string' ? loadSettings().microphoneId : '', motion, ...appInfo(),
     hotkeys: { voice: 'Ctrl+Alt+Space', lasso: 'Ctrl+Alt+X', ball: 'Ctrl+Alt+B', panel: 'Ctrl+Alt+H',
       settings: 'Ctrl+Alt+S', clear: 'Ctrl+Alt+C', focus: 'Ctrl+Alt+F', quit: 'Ctrl+Alt+Q' }
   }));
+  handle('m1:saveMotion', (mode, event) => {
+    if (!settingsWin || BrowserWindow.fromWebContents(event.sender) !== settingsWin || !motionOptions.has(mode)) {
+      return { ok: false, error: '动效设置无效' };
+    }
+    try {
+      const value = loadSettings();
+      value.motion = mode;
+      saveSettings(value);
+    } catch (_) { return { ok: false, error: '动效设置未能保存' }; }
+    motion = mode;
+    for (const win of [panel, settingsWin, overlay, lassoWin, pet]) sendReady(win, 'm1:motion', mode);
+    return { ok: true };
+  });
   handle('m1:saveMicrophone', id => {
     if (typeof id !== 'string' || id.length > 1024 || /[\r\n\0]/.test(id)) return { ok: false, error: '麦克风标识无效' };
     try { const value = loadSettings(); value.microphoneId = id; saveSettings(value);

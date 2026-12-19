@@ -35,11 +35,3 @@ recordings/
 # Local verification, backups and internal historical records
 work/
 /PROJECT_PLAN.md
-/docs/DEVIATIONS.md
-/docs/WORK_STATUS.md
-/docs/M0_RESULTS.md
-/docs/M1_STATUS.md
-/docs/M2_STATUS.md
-/docs/M3_STATUS.md
-/docs/fixtures/m2-test.pptx
-/docs/使用说明_自行测试.md

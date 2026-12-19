@@ -3,7 +3,7 @@
 // Coordinates accepted and returned here are global logical screen pixels.
 // Blank detection is a conservative local pixel heuristic, not a content guarantee.
 const finite = value => typeof value === 'number' && Number.isFinite(value);
-const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
+const { imageMatchesBounds, analyseImage, assessBlank, checkCrop } = require('./screen-analysis');
 
 function rectOf(value) {
   const rect = value && (value.rect || value.bbox || value);
@@ -27,105 +27,6 @@ function inside(rect, bounds, margin = 0) {
     rect.y + rect.height <= bounds.y + bounds.height - margin + epsilon;
 }
 
-function integral(values, width, height) {
-  const stride = width + 1;
-  const out = new Float64Array(stride * (height + 1));
-  for (let y = 0; y < height; y++) {
-    let row = 0;
-    for (let x = 0; x < width; x++) {
-      row += values[y * width + x];
-      out[(y + 1) * stride + x + 1] = out[y * stride + x + 1] + row;
-    }
-  }
-  return (x, y, w, h) => {
-    const right = x + w, bottom = y + h;
-    return out[bottom * stride + right] - out[y * stride + right] -
-      out[bottom * stride + x] + out[y * stride + x];
-  };
-}
-
-function imageMatchesBounds(size, bounds) {
-  if (!size || !bounds || !finite(size.width) || !finite(size.height) ||
-      !finite(bounds.width) || !finite(bounds.height) ||
-      size.width <= 0 || size.height <= 0 || bounds.width <= 0 || bounds.height <= 0) return false;
-  // Compare the unresized capture with its logical bounds. The cross product
-  // allows at most two source pixels of projection error on the shorter axis.
-  // A resized short, wide crop can change aspect slightly through integer
-  // rounding; that is not evidence of a mismatched capture.
-  return Math.abs(size.width * bounds.height - size.height * bounds.width) <=
-    2 * Math.max(bounds.width, bounds.height);
-}
-
-const analysisUnavailable = (reason = 'analysis-unavailable') => ({ unavailable: true, reason });
-
-function analyseImage(nativeImage, bounds, maxExtent = 640) {
-  if (!bounds || !nativeImage) return analysisUnavailable();
-  let image, size, bitmap;
-  try {
-    if (nativeImage.isEmpty?.()) return analysisUnavailable();
-    const original = nativeImage.getSize(1);
-    if (!original.width || !original.height) return analysisUnavailable();
-    if (!imageMatchesBounds(original, bounds)) return analysisUnavailable('capture-mismatch');
-    // Bound local work even on a very tall display; preserve the screenshot aspect.
-    const scale = Math.min(1, maxExtent / original.width, maxExtent / original.height);
-    image = scale < 1 ? nativeImage.resize({
-      width: Math.max(1, Math.round(original.width * scale)),
-      height: Math.max(1, Math.round(original.height * scale)), quality: 'good'
-    }) : nativeImage;
-    size = image.getSize(1);
-    bitmap = image.toBitmap({ scaleFactor: 1 });
-  } catch (_) { return analysisUnavailable(); }
-  const sw = size.width, sh = size.height;
-  if (!Number.isInteger(sw) || !Number.isInteger(sh) || sw <= 0 || sh <= 0 ||
-      !bitmap || bitmap.length !== sw * sh * 4) return analysisUnavailable('capture-mismatch');
-  const lum = new Float64Array(sw * sh), squared = new Float64Array(sw * sh);
-  const edges = new Uint8Array(sw * sh);
-  for (let i = 0; i < lum.length; i++) {
-    const offset = i * 4;
-    const value = 0.0722 * bitmap[offset] + 0.7152 * bitmap[offset + 1] + 0.2126 * bitmap[offset + 2];
-    lum[i] = value; squared[i] = value * value;
-  }
-  for (let y = 1; y < sh - 1; y++) {
-    for (let x = 1; x < sw - 1; x++) {
-      const i = y * sw + x, offset = i * 4;
-      const neighbors = [i - 1, i + 1, i - sw, i + sw];
-      // RGB differences also catch colored text with similar luminance.
-      edges[i] = neighbors.some(n => {
-        const p = n * 4;
-        return Math.max(Math.abs(bitmap[offset] - bitmap[p]),
-          Math.abs(bitmap[offset + 1] - bitmap[p + 1]),
-          Math.abs(bitmap[offset + 2] - bitmap[p + 2])) > 14;
-      }) ? 1 : 0;
-    }
-  }
-  const sum = integral(lum, sw, sh), squareSum = integral(squared, sw, sh);
-  const edgeSum = integral(edges, sw, sh);
-  return { sw, sh, sum, squareSum, edgeSum };
-}
-
-function assessBlank(analysis, rect, bounds) {
-  if (!analysis || analysis.unavailable) return { blank: false, reason: analysis?.reason || 'analysis-unavailable' };
-  if (!rect || !bounds || !inside(rect, bounds)) return { blank: false, reason: 'analysis-outside-region' };
-  const { sw, sh, sum, squareSum, edgeSum } = analysis;
-  const sx = clamp(Math.floor((rect.x - bounds.x) * sw / bounds.width), 0, sw - 1);
-  const sy = clamp(Math.floor((rect.y - bounds.y) * sh / bounds.height), 0, sh - 1);
-  const ex = clamp(Math.ceil((rect.x + rect.width - bounds.x) * sw / bounds.width), sx + 1, sw);
-  const ey = clamp(Math.ceil((rect.y + rect.height - bounds.y) * sh / bounds.height), sy + 1, sh);
-  const rw = ex - sx, rh = ey - sy, area = rw * rh;
-  if (rw < 8 || rh < 8) return { blank: false, reason: 'analysis-unavailable' };
-  const mean = sum(sx, sy, rw, rh) / area;
-  const variance = Math.max(0, squareSum(sx, sy, rw, rh) / area - mean * mean);
-  const edgeCount = edgeSum(sx, sy, rw, rh);
-  // A small text island must not disappear inside a large blank average.
-  if (variance > 20 || edgeCount > Math.min(10, area * 0.001)) return { blank: false, reason: 'not-blank' };
-  for (let ty = sy; ty < ey; ty += 8) {
-    for (let tx = sx; tx < ex; tx += 8) {
-      if (edgeSum(tx, ty, Math.min(8, ex - tx), Math.min(8, ey - ty)) > 2) return { blank: false, reason: 'not-blank' };
-    }
-  }
-  return { blank: true, tone: mean < 130 ? 'dark' : 'light', variance, edgeCount };
-}
-
 /**
  * isBlankRect(nativeImage, globalRect, screenBounds) -> {blank,tone?,reason?}.
  * Check the final candidate against the same full-display screenshot. Cropping
@@ -140,7 +41,7 @@ function isBlankRect(nativeImage, globalRect, screenBounds) {
   if (!rect) return failed('invalid-candidate');
   if (!inside(rect, bounds)) return failed('candidate-outside-screen');
   if (!nativeImage) return failed('capture-unavailable');
-  let image = nativeImage, analysisBounds = bounds, analysisRect = rect;
+  let result;
   try {
     if (nativeImage.isEmpty?.()) return failed('capture-empty');
     const size = nativeImage.getSize(1);
@@ -155,16 +56,14 @@ function isBlankRect(nativeImage, globalRect, screenBounds) {
       const crop = { x, y, width: right - x, height: bottom - y };
       diagnostic.crop = crop;
       if (right <= x || bottom <= y) return failed('empty-pixel-crop');
-      image = nativeImage.crop(crop);
+      const image = nativeImage.crop(crop);
       const croppedSize = image.getSize(1);
       if (croppedSize.width !== crop.width || croppedSize.height !== crop.height) return failed('crop-size-mismatch');
       // Analyse the exact integer crop in its own pixel coordinates. Rebuilding
       // a DIP rectangle here used to reject valid regions through round-off.
-      analysisBounds = { x: 0, y: 0, width: crop.width, height: crop.height };
-      analysisRect = { ...analysisBounds };
-    }
+      result = checkCrop(image, crop);
+    } else result = assessBlank(analyseImage(nativeImage, bounds, 960), rect, bounds);
   } catch (_) { return failed('pixel-crop-failed'); }
-  const result = assessBlank(analyseImage(image, analysisBounds, 960), analysisRect, analysisBounds);
   return result.blank ? { blank: true, tone: result.tone } : failed(result.reason || 'analysis-unavailable');
 }
 
@@ -231,8 +130,10 @@ function findBlankRect(nativeImage, desired, excluded = [], screenBounds) {
       const score = result.variance + result.edgeCount * 2 +
         ((bounds.x + bounds.width - x - width) / bounds.width) * 0.2 +
         ((bounds.y + bounds.height - y - height) / bounds.height) * 0.1;
-      candidates.push({ ...rect, tone: result.tone, score });
-      candidates.sort((a, b) => a.score - b.score);
+      if (candidates.length === 16 && score >= candidates[15].score) continue;
+      let index = candidates.length;
+      while (index && candidates[index - 1].score > score) index--;
+      candidates.splice(index, 0, { ...rect, tone: result.tone, score });
       if (candidates.length > 16) candidates.pop();
     }
   }
@@ -384,7 +285,7 @@ async function planTranslations({ regions = [], translations = [], screenBounds,
   let probeResults;
   try {
     probeResults = await measure(prepared.map(item => ({ id: String(item.id), text: item.text,
-      width: item.column.width, fontSizes: [32] })), { signal });
+      width: item.column.width, fontSizes: [32], glyphOnly: true })), { signal });
   } catch (error) {
     aborted(signal);
     prepared.forEach(item => fail(item, 'measurement-unavailable', '排版测量不可用，请在回答框查看全文',
@@ -419,10 +320,14 @@ async function planTranslations({ regions = [], translations = [], screenBounds,
     measurable.push(item);
   }
   if (!measurable.length) return { cards, missing };
-  let measured;
+  // Usually the calibrated size fits. Batch those first. Only if one fails
+  // do we measure the remaining sizes, in one more IPC for all unplaced items.
+  const measureSizes = (items, sizes) => measure(items.map(item => ({
+    id: String(item.id), text: item.text, width: item.column.width, fontSizes: sizes(item)
+  })), { signal });
+  let measured, alternatives, alternativeError;
   try {
-    measured = await measure(measurable.map(item => ({ id: String(item.id), text: item.text,
-      width: item.column.width, fontSizes: item.fontSizes })), { signal });
+    measured = await measureSizes(measurable, item => item.fontSizes.slice(0, 1));
   } catch (error) {
     aborted(signal);
     measurable.forEach(item => fail(item, 'measurement-unavailable', '排版测量不可用，请在回答框查看全文',
@@ -431,17 +336,39 @@ async function planTranslations({ regions = [], translations = [], screenBounds,
   }
   aborted(signal);
 
+  async function remainingSizes(index) {
+    if (!alternatives) {
+      const pending = measurable.slice(index).filter(item => item.fontSizes.length > 1);
+      try {
+        alternatives = await measureSizes(pending, item => item.fontSizes.slice(1));
+      } catch (error) {
+        alternatives = [];
+        alternativeError = error?.code || 'renderer-error';
+      }
+      aborted(signal);
+    }
+    return alternatives?.find(result => String(result.id) === String(measurable[index].id))?.measurements;
+  }
+
   // The coarse integral map only rejects obviously textured candidates. Every
   // accepted candidate is rechecked in its exact, higher-resolution local crop.
-  const coarse = analyseImage(image, bounds, 960);
+  let coarse;
   let examined = 0;
-  for (const item of measurable) {
+  for (const [index, item] of measurable.entries()) {
     const measurements = measured?.find(result => String(result.id) === String(item.id))?.measurements;
-    if (!Array.isArray(measurements)) {
+    if (!Array.isArray(measurements) || !measurements.length) {
       fail(item, 'measurement-missing', '这段未取得排版尺寸，请在回答框查看全文'); continue;
     }
     let placed = null, lastFailure = { code: 'no-space-below' };
-    for (const measurement of measurements) {
+    let smaller;
+    for (let attempt = 0; attempt < item.fontSizes.length; attempt++) {
+      if (attempt === 1) smaller = await remainingSizes(index);
+      const measurement = attempt ? smaller?.[attempt - 1] : measurements[0];
+      if (!measurement) {
+        lastFailure = alternativeError ? { code: 'measurement-unavailable', stage: 'smaller-sizes',
+          error: alternativeError } : { code: 'measurement-missing' };
+        break;
+      }
       const { fontSize, glyphHeight } = measurement;
       const height = finite(measurement.height) ? Math.max(24, measurement.height) : null;
       if (!finite(fontSize) || !finite(height) || height <= 0 || measurement.overflow ||
@@ -471,6 +398,7 @@ async function planTranslations({ regions = [], translations = [], screenBounds,
         if (!inside(rect, bounds, 1)) {
           lastFailure = { code: 'candidate-outside-screen', rect, fontSize }; break;
         }
+        coarse ||= analyseImage(image, bounds, 960);
         const quick = assessBlank(coarse, rect, bounds);
         if (!quick.blank && quick.reason === 'not-blank') {
           lastFailure = { code: 'not-blank', rect, fontSize }; y += 4; continue;
@@ -494,7 +422,8 @@ async function planTranslations({ regions = [], translations = [], screenBounds,
           lastFailure.code !== 'candidate-outside-screen') break;
     }
     if (placed) cards.push(placed);
-    else fail(item, lastFailure.code, '原文下方无法完整放入相近字号的译文，已保留在回答框，可手动放置', lastFailure);
+    else fail(item, lastFailure.code, lastFailure.code.startsWith('measurement-') ?
+      '这段未取得排版尺寸，请在回答框查看全文' : '原文下方无法完整放入相近字号的译文，已保留在回答框，可手动放置', lastFailure);
   }
   return { cards, missing };
 }

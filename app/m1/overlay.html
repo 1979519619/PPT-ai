@@ -1,47 +1,86 @@
 <!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'none'; connect-src 'none'; font-src 'self' data:">
+<link rel="stylesheet" href="ui.css">
 <link rel="stylesheet" href="../node_modules/katex/dist/katex.min.css">
 <script src="../node_modules/katex/dist/katex.min.js"></script>
 <script src="text-render.js"></script>
 <style>
-*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent!important;font-family:"Microsoft YaHei",sans-serif;pointer-events:none}
-#cards{position:fixed;inset:0;pointer-events:none}
+:root{color-scheme:normal}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent!important;pointer-events:none}
+#cards{position:fixed;inset:0;pointer-events:none;font-family:"Microsoft YaHei",sans-serif}
 #dismiss-layer{display:none;position:fixed;inset:0;z-index:0;pointer-events:auto;touch-action:none;background:rgba(0,0,0,.004)}
 #cards{z-index:1}
 .text-box{position:absolute;background:transparent!important;border:0;box-shadow:none;color:#101827;pointer-events:auto;touch-action:none;outline:none;cursor:move}
 .text-box.dark{color:#fff}.text{position:absolute;inset:0;padding:4px;background:transparent!important;overflow:hidden;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.3;user-select:none}
-.outline{position:absolute;inset:0;border:1px solid #3486ed;pointer-events:none;visibility:hidden}.text-box.active .outline{visibility:visible}
+.outline{position:absolute;inset:0;border:1px solid #087af3;border-radius:5px;box-shadow:0 0 0 1px #ffffffa6;pointer-events:none;visibility:hidden}.text-box.active .outline{visibility:visible}
 .text-box.active.has-overflow .outline{border-style:dashed}
 .resize-handle{position:absolute;width:44px;height:44px;touch-action:none;pointer-events:none;visibility:hidden;z-index:2}
 .text-box.active .resize-handle{pointer-events:auto;visibility:visible}
-.resize-handle::after{content:"";position:absolute;left:18px;top:18px;width:8px;height:8px;background:white;border:1px solid #2574d8;border-radius:1px}
+.resize-handle::after{content:"";position:absolute;left:16px;top:16px;width:12px;height:12px;background:#087af3;border:2px solid white;border-radius:50%;box-shadow:0 1px 4px #001a4452;transition:box-shadow 120ms var(--ease)}
+.resize-handle:hover::after,.resize-handle:active::after{box-shadow:0 0 0 5px #087af32b,0 1px 5px #001a4452}
 .resize-handle[data-corner="nw"]{left:-22px;top:-22px;cursor:nwse-resize}.resize-handle[data-corner="ne"]{right:-22px;top:-22px;cursor:nesw-resize}
 .resize-handle[data-corner="sw"]{left:-22px;bottom:-22px;cursor:nesw-resize}.resize-handle[data-corner="se"]{right:-22px;bottom:-22px;cursor:nwse-resize}
 .katex-display{overflow:visible;margin:.15em 0}.katex{font-size:1.05em}
-#font-tools{position:fixed;display:none;flex-wrap:wrap;gap:4px;min-height:44px;width:508px;align-items:center;background:transparent;pointer-events:auto;z-index:50;touch-action:none}
-#font-tools button,#font-tools input{font:14px "Microsoft YaHei",sans-serif;height:44px;margin:0;border:1px solid #a6b7cc;border-radius:4px;background:rgba(255,255,255,.94);color:#172033;text-align:center;pointer-events:auto;touch-action:manipulation}
-#font-tools button{width:44px;min-width:44px;flex:0 0 44px;padding:0;cursor:pointer}#font-tools input{width:52px;min-width:44px;flex:0 0 52px;padding:0 2px;appearance:textfield}
-#font-tools .color-choice::before{content:"";display:inline-block;width:11px;height:11px;margin-right:2px;border:1px solid #8393a8;vertical-align:0;background:var(--choice)}
-#font-tools .color-choice[aria-pressed="true"]{border:2px solid #2563eb}
-#font-tools #return-panel{width:112px;min-width:44px;max-width:100%;flex:0 1 112px;padding:0 5px;white-space:normal}
-#font-tools #finish-edit{width:96px;min-width:44px;flex:0 1 96px;padding:0 5px;white-space:normal}
-#edit-hint{flex:1 0 100%;padding:2px 5px;background:rgba(255,255,255,.94);border-radius:4px;color:#172033;font:12px/1.5 "Microsoft YaHei",sans-serif;pointer-events:none}
+/* A reveal must never move the native hit rectangles measured on this frame. */
+@keyframes tools-in{from{opacity:.55}to{opacity:1}}
+#font-tools{position:fixed;display:none;flex-wrap:wrap;align-items:center;justify-content:center;gap:0 4px;
+  padding:4px 6px;border-radius:26px;background:var(--glass);color:var(--text);color-scheme:light dark;
+  box-shadow:inset 0 0 0 1px var(--line),var(--shadow);pointer-events:auto;z-index:50;
+  touch-action:none;user-select:none;animation:tools-in 120ms var(--ease)}
+#font-tools .group{display:flex;align-items:center;flex:0 0 132px}
+#font-tools .sizes{position:relative;isolation:isolate}
+#font-tools .sizes::before{content:"";position:absolute;inset:4px 0;z-index:-1;border-radius:20px;background:var(--fill)}
+#font-tools button,#font-tools input{font-size:14px;font-weight:600;line-height:1;
+  height:44px;min-width:44px;flex:0 0 44px;width:44px;padding:0;margin:0;border:0;border-radius:22px;
+  background:transparent;color:inherit;text-align:center;pointer-events:auto;touch-action:manipulation}
+#font-tools button{display:flex;align-items:center;justify-content:center;cursor:pointer;transition:opacity 100ms var(--ease),background-color 100ms var(--ease)}
+#font-tools button:active{opacity:.66}
+#font-tools input{appearance:textfield;user-select:text;font-size:15px;font-variant-numeric:tabular-nums;
+  border:solid transparent;border-width:5px 2px;border-radius:15px;background:var(--surface) padding-box;caret-color:var(--blue)}
+#font-tools #smaller{font-size:15px}
+#font-tools #larger{font-size:18px}
+#font-tools .swatch{display:grid;place-items:center;width:26px;height:26px;border-radius:50%;
+  background:var(--choice);color:#fff;font-size:13px;box-shadow:inset 0 0 0 1px #80808066;transition:box-shadow 120ms var(--ease)}
+#font-tools [data-color="#FFFFFF"] .swatch{color:#111}
+#font-tools [aria-pressed="true"] .swatch{box-shadow:0 0 0 2px var(--surface),0 0 0 4px var(--blue)}
+#font-tools .actions{flex:1 0 160px;gap:4px;max-width:268px}
+#font-tools .actions button{flex:1 0 72px}
+#font-tools #return-panel{flex-basis:84px;color:var(--blue)}
+#font-tools .face{display:flex;align-items:center;justify-content:center;gap:4px;width:100%;height:36px;
+  border-radius:20px;white-space:nowrap;transition:background-color 100ms var(--ease)}
+#font-tools svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#font-tools #finish-edit .face{background:var(--accent);color:white}
+@media(hover:hover){
+  #font-tools .sizes button:hover,#font-tools .color-choice:hover,#return-panel:hover .face{background:var(--fill)}
+  #font-tools #finish-edit:hover .face{background:color-mix(in srgb,var(--accent),black 10%)}
+}
+#edit-hint{flex:1 0 100%;padding:0 3px 1px;font-size:12px;font-weight:500;line-height:16px;text-align:center;color:var(--muted);pointer-events:none}
 #font-tools input::-webkit-inner-spin-button,#font-tools input::-webkit-outer-spin-button{appearance:none;margin:0}
-#font-tools button:focus-visible,#font-tools input:focus-visible{outline:2px solid #3486ed;outline-offset:-2px}
+#font-tools button:focus-visible,#font-tools input:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
 </style></head><body>
 <div id="dismiss-layer" aria-hidden="true"></div>
 <div id="cards" aria-label="课堂透明文本框"></div>
-<div id="font-tools" aria-label="文本框编辑控制">
-  <button id="smaller" type="button" aria-label="缩小字号" title="缩小字号，最小8">A−</button>
-  <input id="font-size" type="number" min="8" max="128" step="1" aria-label="字号，8至128" title="字号，8至128">
-  <button id="larger" type="button" aria-label="放大字号" title="放大字号，最大128">A+</button>
-  <button class="color-choice" type="button" data-color="#000000" style="--choice:#000000" aria-label="黑色文字" aria-pressed="false" title="黑色文字">黑</button>
-  <button class="color-choice" type="button" data-color="#FFFFFF" style="--choice:#FFFFFF" aria-label="白色文字" aria-pressed="false" title="白色文字">白</button>
-  <button class="color-choice" type="button" data-color="#2563EB" style="--choice:#2563EB" aria-label="蓝色文字" aria-pressed="false" title="蓝色文字">蓝</button>
-  <button id="return-panel" type="button" title="保留当前结果和文本框调整，返回回答框">返回回答框</button>
-  <button id="finish-edit" type="button" title="收起边框和工具条，保留文字">完成调整</button>
-  <div id="edit-hint">完成调整后保留文字；按 Esc 也可收起。</div>
+<div id="font-tools" role="group" aria-label="文本框编辑控制" aria-describedby="edit-hint">
+  <div class="group sizes" role="group" aria-label="字号">
+    <button id="smaller" type="button" aria-label="缩小字号" title="缩小字号，最小 8">A−</button>
+    <input id="font-size" type="number" min="8" max="128" step="1" aria-label="字号，8 至 128" title="字号，8 至 128">
+    <button id="larger" type="button" aria-label="放大字号" title="放大字号，最大 128">A+</button>
+  </div>
+  <div class="group" role="group" aria-label="文字颜色">
+    <button class="color-choice" type="button" data-color="#000000" style="--choice:#000000" aria-label="黑色文字" aria-pressed="false" title="黑色文字"><span class="swatch">黑</span></button>
+    <button class="color-choice" type="button" data-color="#FFFFFF" style="--choice:#FFFFFF" aria-label="白色文字" aria-pressed="false" title="白色文字"><span class="swatch">白</span></button>
+    <button class="color-choice" type="button" data-color="#2563EB" style="--choice:#2563EB" aria-label="蓝色文字" aria-pressed="false" title="蓝色文字"><span class="swatch">蓝</span></button>
+  </div>
+  <div class="group actions">
+    <button id="return-panel" type="button" aria-label="返回回答框" title="保留调整，返回回答框">
+      <span class="face"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 4h11A3.5 3.5 0 0 1 21 7.5v7a3.5 3.5 0 0 1-3.5 3.5H10l-5 3v-3.4a3.5 3.5 0 0 1-2-3.1v-7A3.5 3.5 0 0 1 6.5 4Z"/><path d="M8 9h8m-8 4h5"/></svg>回答框</span>
+    </button>
+    <button id="finish-edit" type="button" aria-label="完成调整" title="收起边框，保留文字 (Esc)">
+      <span class="face"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 12 5 5L20 6" stroke-width="2.6"/></svg>完成</span>
+    </button>
+  </div>
+  <div id="edit-hint" hidden>点框外或按 Esc 结束编辑，文字会保留。</div>
 </div>
 <script>
 // onOverlay({task,cards,screenBounds,requestId,revision?}); cards retain id/sourceIndex.
@@ -194,8 +233,11 @@ function updateChrome(){
   tools.style.display='flex';
   if(document.activeElement!==sizeInput)sizeInput.value=String(active.fontSize);
   colorButtons.forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.color===active.color)));
-  editHint.textContent=slideshow?'编辑中：点框外只收起边框；再点空白才推进放映。也可点“完成调整”或按 Esc。':'点“完成调整”、按 Esc 或点框外收起边框，保留文字。';
-  const width=Math.min(508,Math.max(44,screenBounds.width-8));
+  editHint.hidden=!slideshow;
+  editHint.textContent=slideshow?'点框外或按 Esc 收起边框，再点空白推进放映。':'点框外或按 Esc 结束编辑，文字会保留。';
+  // Keep each group intact. On a narrow display the actions wrap as a pair.
+  const availableWidth=Math.max(44,screenBounds.width-8);
+  const width=availableWidth>=444?444:Math.min(288,availableWidth);
   tools.style.width=width+'px';
   const height=tools.getBoundingClientRect().height;
   // A transient editing control may sit outside the text box; it never expands it.

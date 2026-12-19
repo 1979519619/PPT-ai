@@ -1,77 +1,34 @@
 'use strict';
 
-// A bounded, cancellable local subprocess. Screen content travels over stdin only;
-// stdout is a single JSON object and neither is written to a log or a temp file.
+// Crop and map in screen coordinates here. The session owns the local worker,
+// cancellation, framing and limits. Screen content never travels via a file.
 const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const { reconstructLines } = require('./ocr-lines');
+const { createOcrSession, abortError, MAX_INPUT } = require('./ocr-session');
 
-const MAX_INPUT_BYTES = 48 * 1024 * 1024;
-const MAX_OUTPUT_BYTES = 2 * 1024 * 1024;
-const TIMEOUT_MS = 60000;
 const finite = value => typeof value === 'number' && Number.isFinite(value);
-const abortError = () => Object.assign(new Error('本次文字识别已取消'), { name: 'AbortError' });
 
 function createLocalOCR({ app, resourcesPath = process.resourcesPath, log = () => {} } = {}) {
   const runtime = app?.isPackaged ? path.join(resourcesPath, 'ocr-runtime') : path.resolve(__dirname, '..', 'ocr-runtime');
   const executable = path.join(runtime, 'python', 'python.exe');
   // Python is an external process and cannot open a file inside app.asar.
   const worker = app?.isPackaged ? path.join(resourcesPath, 'ocr-worker.py') : path.join(__dirname, 'ocr-worker.py');
-  const active = new Set();
   let disposed = false;
   const required = ['ch_PP-OCRv4_det_mobile.onnx', 'ch_PP-OCRv4_rec_mobile.onnx', 'ch_ppocr_mobile_v2.0_cls_mobile.onnx', 'ppocr_keys_v1.txt'];
   const available = () => !disposed && fs.existsSync(executable) && fs.existsSync(worker) &&
     fs.existsSync(path.join(runtime, 'site-packages', 'rapidocr', '__init__.py')) &&
     required.every(name => fs.existsSync(path.join(runtime, 'models', name)));
 
-  function run(input, signal) {
-    return new Promise((resolve, reject) => {
-      if (signal?.aborted || disposed) { reject(abortError()); return; }
-      let child, output = '', outputBytes = 0, settled = false, timer;
-      const finish = (error, value) => {
-        if (settled) return;
-        settled = true; clearTimeout(timer); signal?.removeEventListener('abort', cancel);
-        if (child) active.delete(child);
-        if (error) { try { child?.kill(); } catch (_) {} reject(error); } else resolve(value);
-      };
-      const cancel = () => finish(abortError());
-      try {
-        child = spawn(executable, ['-I', '-B', worker, runtime], {
-          windowsHide: true, shell: false, cwd: runtime, stdio: ['pipe', 'pipe', 'pipe'],
-          env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1', PYTHONUTF8: '1',
-            OMP_NUM_THREADS: '4', OPENBLAS_NUM_THREADS: '4', MKL_NUM_THREADS: '4' }
-        });
-        active.add(child);
-        child.stdout.setEncoding('utf8');
-        child.stdout.on('data', chunk => {
-          outputBytes += Buffer.byteLength(chunk);
-          if (outputBytes > MAX_OUTPUT_BYTES) finish(new Error('本地识别结果过大，请缩小选区'));
-          else output += chunk;
-        });
-        // Upstream diagnostic output may contain model paths; never forward source
-        // text, arbitrary stderr, or a Python traceback to the classroom panel.
-        child.stderr.on('data', () => {});
-        child.on('error', () => finish(new Error('本地文字识别组件无法启动')));
-        child.stdin.on('error', () => { if (!settled) finish(new Error('本地文字识别输入未完成')); });
-        child.on('close', code => {
-          if (settled) return;
-          try {
-            const result = JSON.parse(output.trim());
-            if (code !== 0 || !result || result.ok !== true || !Array.isArray(result.regions)) {
-              if (typeof result?.code === 'string' && /^ocr-[a-z-]{1,50}$/.test(result.code)) log('OCR_FAILURE code=' + result.code);
-              finish(new Error(typeof result?.error === 'string' ? result.error : '本地文字识别未完成')); return;
-            }
-            finish(null, result);
-          } catch (_) { finish(new Error('本地文字识别返回格式异常')); }
-        });
-        signal?.addEventListener('abort', cancel, { once: true });
-        if (signal?.aborted || disposed) { cancel(); return; }
-        timer = setTimeout(() => finish(new Error('本地文字识别等待超时，请缩小选区后重试')), TIMEOUT_MS);
-        child.stdin.end(input, 'utf8');
-      } catch (_) { finish(new Error('本地文字识别组件无法启动')); }
-    });
-  }
+  const session = createOcrSession({
+    log,
+    start: () => spawn(executable, ['-I', '-B', worker, runtime], {
+      windowsHide: true, shell: false, cwd: runtime, stdio: ['pipe', 'pipe', 'ignore'],
+      env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1', PYTHONUTF8: '1',
+        OMP_NUM_THREADS: '4', OPENBLAS_NUM_THREADS: '4', MKL_NUM_THREADS: '4' }
+    })
+  });
 
   async function recognize({ image, bounds, regions, signal, snapshotId } = {}) {
     if (signal?.aborted || disposed) throw abortError();
@@ -84,6 +41,7 @@ function createLocalOCR({ app, resourcesPath = process.resourcesPath, log = () =
         bounds.width <= 0 || bounds.height <= 0) return failAll('识别画面坐标无效');
     const size = image.getSize(1), entries = [], crops = [];
     if (!size.width || !size.height || size.width * size.height > 40 * 1024 * 1024) return failAll('识别画面尺寸不受支持');
+    let encodedBytes = 0;
     for (const region of source) {
       const rect = region?.rect;
       if (!rect || ![rect.x, rect.y, rect.width, rect.height].every(finite) || rect.width <= 0 || rect.height <= 0 ||
@@ -98,13 +56,15 @@ function createLocalOCR({ app, resourcesPath = process.resourcesPath, log = () =
       if (right - x < 2 || bottom - y < 2) { entries.push({ region, error: '文字选区过小' }); continue; }
       const cropRect = { x, y, width: right - x, height: bottom - y };
       const png = image.crop(cropRect).toPNG();
+      // Reject oversized batches before allocating more base64 strings. The
+      // session also counts the exact JSON envelope before writing to stdin.
+      encodedBytes += 4 * Math.ceil(png.length / 3);
+      if (encodedBytes > MAX_INPUT) return failAll('识别画面过大，请缩小选区');
       entries.push({ region, cropRect });
       crops.push({ id: String(region.id), png: png.toString('base64') });
     }
-    const input = JSON.stringify({ version: 1, regions: crops });
-    if (Buffer.byteLength(input) > MAX_INPUT_BYTES) return failAll('识别画面过大，请缩小选区');
     let output;
-    try { output = crops.length ? await run(input, signal) : { regions: [] }; }
+    try { output = crops.length ? await session.run(crops, signal) : { regions: [] }; }
     catch (error) {
       if (error.name === 'AbortError') throw error;
       log('OCR_UNAVAILABLE'); return failAll(error.message);
@@ -150,10 +110,15 @@ function createLocalOCR({ app, resourcesPath = process.resourcesPath, log = () =
     return { provider: 'rapidocr', snapshotId, regions: mapped };
   }
 
-  return { recognize, available, dispose() {
+  function prepare() {
+    // A true result means a process exists, not that the model is ready.
+    try { return available() && session.prepare(); }
+    catch (_) { return false; }
+  }
+
+  return { prepare, recognize, available, dispose() {
     disposed = true;
-    for (const child of active) { try { child.kill(); } catch (_) {} }
-    active.clear();
+    session.dispose();
   } };
 }
 

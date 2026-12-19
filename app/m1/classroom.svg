@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="ocean" x1="0" y1="0" x2=".78" y2="1">
+      <stop stop-color="#009ffe"/><stop offset=".52" stop-color="#0969ee"/><stop offset="1" stop-color="#4449df"/>
+    </linearGradient>
+    <radialGradient id="light" cx=".15" cy=".04" r=".82">
+      <stop stop-color="#81fffc" stop-opacity=".91"/><stop offset="1" stop-color="#09bcfc" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="iris" cx=".96" cy=".85" r=".63">
+      <stop stop-color="#c58fff" stop-opacity=".96"/><stop offset="1" stop-color="#5b60fd" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <path fill="url(#ocean)" d="M0 0h64v64H0z"/>
+  <path fill="url(#light)" d="M0 0h64v64H0z"/>
+  <path fill="url(#iris)" d="M0 0h64v64H0z"/>
+  <g fill="none" stroke="#fff" stroke-linejoin="round" stroke-linecap="round">
+    <path stroke-width="2.5" opacity=".88" d="M22 13h-3q-6 0-6 6v4m38 18v4q0 6-6 6h-4M13 41v4q0 6 6 6h4"/>
+    <path stroke-width="4.6" d="m20 42 8-20 8 20m-13-6h10m10-10v16"/>
+  </g>
+  <path fill="white" d="M47 9q1.1 7 8 8-6.9 1-8 8-1.2-7-8-8 6.8-1 8-8"/>
+</svg>

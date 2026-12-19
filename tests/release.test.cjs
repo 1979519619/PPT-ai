@@ -1,6 +1,5 @@
 'use strict';
 // Current contracts, isolated from Electron, native services and real networking.
-// Updated for this release; the final build task does not execute these tests.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -12,16 +11,19 @@ const root = path.resolve(__dirname, '..');
 
 function harness(options = {}) {
   const writes = [], logs = [], sent = [], handlers = {}, files = new Map(), handles = new Map();
+  const workArea = options.workArea || { x: 0, y: 0, width: 100, height: 100 };
+  let windowBounds = { x: 0, y: 0, width: 100, height: 100, ...options.windowBounds };
   let fd = 0;
   const frame = {};
   const window = { isDestroyed: () => false, isVisible: () => false, hide() {}, show() {}, focus() {},
-    showInactive() {}, setBounds() {}, setShape() {}, getBounds: () => ({ x: 0, y: 0, width: 100, height: 100 }),
+    showInactive() {}, setBounds(value) { windowBounds = {...value}; }, setShape() {},
+    getBounds: () => ({...windowBounds}), isMaximized: () => !!options.maximized,
     webContents: { mainFrame: frame, isDestroyed: () => false, isLoading: () => false, send: (...args) => sent.push(args) } };
   const png = Buffer.alloc(24);
   png.writeUInt32BE(0x89504e47, 0); png.write('IHDR', 12, 'ascii');
   png.writeUInt32BE(100, 16); png.writeUInt32BE(100, 20);
   const image = { isEmpty: () => false, getSize: () => ({ width: 100, height: 100 }),
-    toPNG: () => png, toDataURL: () => 'data:image/png;base64,' + png.toString('base64') };
+    toPNG: () => png, toDataURL: () => assert.fail('unexpected second PNG encode') };
   const request = options.fetch || (async () => { throw new Error('Unexpected network access'); });
   function BrowserWindow() {}
   BrowserWindow.fromWebContents = () => window;
@@ -29,9 +31,11 @@ function harness(options = {}) {
       getPath: () => 'X:/test-profile', getVersion: () => '0.4.0-preview.1', getName: () => 'ppt-ai', whenReady: () => ({ then() {} }) },
     BrowserWindow, ipcMain: { handle: (channel, handler) => { handlers[channel] = handler; } },
     screen: { getPrimaryDisplay: () => ({ id: 1, scaleFactor: 1,
-      bounds: { x: 0, y: 0, width: 100, height: 100 }, workArea: { x: 0, y: 0, width: 100, height: 100 } }) },
+      bounds: { x: 0, y: 0, width: 100, height: 100 }, workArea }) },
     globalShortcut: {}, session: {}, shell: {}, Menu: {}, Tray: function () {}, clipboard: {},
-    desktopCapturer: { getSources: async () => [{ display_id: '1', thumbnail: image }] },
+    desktopCapturer: { getSources: async () => {
+      options.onCapture?.(); return [{ display_id: '1', thumbnail: image }];
+    } },
     nativeImage: { createFromBuffer: () => image }, net: { fetch: request },
     safeStorage: { isEncryptionAvailable: () => options.encryption !== false,
       decryptString: () => { if (options.decryptFails) throw new Error('decryption failed'); return 'test-encrypted-key'; },
@@ -47,7 +51,8 @@ function harness(options = {}) {
   const modules = { electron, fs: fileApi, path, os: { cpus: () => Array(4) }, string_decoder: { StringDecoder },
     child_process: { spawn: () => { throw new Error('Unexpected subprocess'); } },
     'opencc-js': { Converter: () => value => value }, koffi: { load: () => ({ func: () => () => true }) },
-    './screen-layout': { findBlankRect: () => null, isBlankRect: () => ({ blank: true }), planTranslations: async () => ({ cards: [], missing: [] }) },
+    './screen-layout': { findBlankRect: () => null, isBlankRect: () => ({ blank: true }),
+      planTranslations: async () => options.layout || { cards: [], missing: [] } },
     './screen-surface': { bindScreenSurface() {}, coverScreen: () => ({ coverageOk: true }) },
     './local-ocr': { createLocalOCR: () => ({ dispose() {} }) },
     './native-text': { extractNativeText: async () => ({ regions: [] }) },
@@ -57,11 +62,53 @@ function harness(options = {}) {
     if (!(name in modules)) throw new Error('Unexpected require: ' + name); return modules[name];
   }, __dirname: path.join(root, 'app/m1'), process: { pid: 1, platform: 'win32', env: {}, resourcesPath: 'X:/resources' },
     Buffer, FormData, Blob, AbortController, AbortSignal, TextDecoder, TextEncoder,
-    setTimeout, clearTimeout, setInterval, clearInterval, setImmediate, testWindow: window });
+    setTimeout, clearTimeout, setInterval, clearInterval, setImmediate, testWindow: window, asSettings: !!options.asSettings });
   const source = fs.readFileSync(path.join(root, 'app/m1/main.js'), 'utf8');
-  vm.runInContext(source + '\npet=testWindow; panel=testWindow; this.api={getApiKey,handleAsr,handleAsk,captureScreen,installIpc};', context);
-  return { ...context.api, writes, logs, sent, handlers, files, event: { sender: window.webContents, senderFrame: frame } };
+  vm.runInContext(source + `
+    pet=testWindow; panel=testWindow; overlay=testWindow;
+    if (asSettings) settingsWin=testWindow;
+    this.api={getApiKey,handleAsr,handleAsk,captureScreen,installIpc,
+      placeTranslation(result) {
+        currentJob = { task: 'translate', context: { epoch }, snapshot: { bounds: bounds() },
+          ctrl: new AbortController(), regions: [] };
+        return placeCompleted(currentJob, result);
+      }
+    };`, context);
+  return { ...context.api, writes, logs, sent, handlers, files, getBounds: window.getBounds,
+    event: { sender: window.webContents, senderFrame: frame } };
 }
+
+test('compact panel accepts only trusted layout presets and stays in the work area', async () => {
+  const options = { workArea: { x: 0, y: 0, width: 1280, height: 640 },
+    windowBounds: { x: 720, y: 324, width: 432, height: 296 } };
+  const h = harness(options); h.installIpc();
+  const fit = h.handlers['m1:panelSize'];
+  assert.equal(await fit(h.event, { height: 900 }), false);
+  assert.equal((await fit({ ...h.event, senderFrame: {} }, 'translate')).ok, false);
+  assert.deepEqual(h.getBounds(), options.windowBounds);
+  assert.equal(await fit(h.event, 'translate'), true);
+  assert.deepEqual(h.getBounds(), { x: 720, y: 42, width: 432, height: 598 });
+  await fit(h.event, 'write');
+  assert.equal(h.getBounds().height, 296);
+  const maximized = harness({ ...options, maximized: true }); maximized.installIpc();
+  await maximized.handlers['m1:panelSize'](maximized.event, 'photo');
+  assert.deepEqual(maximized.getBounds(), options.windowBounds);
+});
+
+test('only the settings window may change motion, preserving encrypted settings and notifying the UI', async () => {
+  const p = harness(); p.installIpc();
+  assert.equal((await p.handlers['m1:saveMotion'](p.event, 'gentle')).ok, false);
+  assert.equal(p.writes.length, 0);
+  const h = harness({ asSettings: true, settings: { apiKeyEnc: 'YQ==', microphoneId: 'test' } }); h.installIpc();
+  assert.equal((await h.handlers['m1:saveMotion'](h.event, 'invalid')).ok, false);
+  assert.equal(h.writes.length, 0);
+  for (const mode of ['gentle','off','system']) {
+    assert.equal((await h.handlers['m1:saveMotion'](h.event, mode)).ok, true);
+    const saved = JSON.parse(h.writes.at(-1).body);
+    assert.deepEqual(saved, { apiKeyEnc: 'YQ==', microphoneId: 'test', motion: mode });
+    assert.ok(h.sent.some(([channel, value]) => channel === 'm1:motion' && value === mode));
+  }
+});
 
 test('encrypted configuration is required and decrypt failures do not leak values', () => {
   assert.equal(harness({ settings: { apiKeyEnc: 'YQ==' } }).getApiKey(), 'test-encrypted-key');
@@ -75,6 +122,24 @@ test('captureScreen returns a memory image and geometry without screenshot files
   const h = harness(), capture = await h.captureScreen();
   assert.equal(capture.pixelSize.width, 100); assert.equal(capture.bounds.height, 100);
   assert.equal(capture.image.getSize().height, 100); assert.equal(h.writes.length, 0);
+  assert.equal(capture.preview, undefined);
+  const lasso = await h.captureScreen({ preview: true });
+  assert.equal(lasso.preview, 'data:image/png;base64,' + lasso.image.toPNG().toString('base64'));
+  assert.equal(h.writes.length, 0);
+});
+
+test('panel-only translations skip capture but overlay candidates require a fresh source check', async () => {
+  let count = 0;
+  const onCapture = () => count++;
+  const panel = harness({ onCapture, layout: { cards: [], missing: [{ id: 0, code: 'no-space-below' }] } });
+  const result = { translations: [{ index: 0, text: 'test' }] };
+  assert.equal(await panel.placeTranslation(result), 'panel');
+  assert.equal(count, 0);
+  assert.equal(result.translations[0].placementCode, 'no-space-below');
+  const candidate = harness({ onCapture, layout: { cards: [{ id: 0, sourceIndex: 0 }], missing: [] } });
+  assert.equal(await candidate.placeTranslation(result), 'panel');
+  assert.equal(count, 1);
+  assert.equal(result.translations[0].placementCode, 'source-frame-changed');
 });
 
 test('ASR returns text without persisting audio or transcription', async () => {

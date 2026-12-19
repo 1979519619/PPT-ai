@@ -1,112 +1,271 @@
 <!DOCTYPE html>
-<html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; connect-src 'none'; font-src 'self' data:"><style>
-*{box-sizing:border-box}
-body{margin:0;font:14px/1.6 "Microsoft YaHei",sans-serif;background:#0f172a;color:#e5e7eb;padding:16px}
-h2{margin:0 0 12px;font-size:18px}
-section{background:#111827;border:1px solid #1f2937;border-radius:10px;padding:12px;margin-bottom:12px}
-h3{margin:0 0 8px;font-size:14px;color:#93c5fd}
-.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-input[type=password],select{background:#0b1220;color:#e5e7eb;border:1px solid #374151;border-radius:7px;padding:7px;font:14px "Microsoft YaHei",sans-serif}
-input[type=password]{flex:1;min-width:300px}
-button{padding:9px 12px;min-height:44px;border:0;border-radius:7px;background:#374151;color:#e5e7eb;cursor:pointer;touch-action:manipulation}
-@media(max-width:600px){body{padding:10px}input[type=password],#micSel{min-width:0!important;width:100%}.row{align-items:stretch}}
-button.p{background:#2563eb;color:#fff}
-#level{height:10px;background:#0b1220;border-radius:5px;overflow:hidden;margin-top:8px;border:1px solid #1f2937}
-#level > i{display:block;height:100%;width:0;background:#22c55e;transition:width .05s}
-#msg{font-size:12px;color:#9ca3af;margin-top:6px;min-height:16px}
-.ok{color:#86efac}.bad{color:#fca5a5}
-#asrText{white-space:pre-wrap;background:#0b1220;border-radius:7px;padding:8px;margin-top:8px;min-height:40px}
-#asrMeta{font-size:12px;color:#9ca3af;margin-top:4px}
-code{background:#0b1220;padding:1px 5px;border-radius:4px}
-</style></head><body>
-<h2>PPT-AI 设置</h2>
-
-<section>
-  <h3>DeepSeek API Key</h3>
-  <div id="keyStatus" style="margin-bottom:8px">检查中…</div>
-  <div class="row">
-    <input id="key" type="password" placeholder="粘贴 sk-... 后点保存（不会回显、不会写日志）">
-    <button class="p" id="saveKey">保存</button>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; connect-src 'none'; font-src 'self' data:">
+<link rel="stylesheet" href="ui.css">
+<style>
+body{margin:0;background:var(--bg);color:var(--text);font-size:14px;line-height:1.45;overflow-wrap:anywhere}
+main{--pad:15px;--control:44px;width:min(100%,650px);margin:auto;padding:16px;display:grid;gap:13px;grid-template-columns:minmax(0,1fr)}
+section,.group{background:var(--surface);border-radius:17px;box-shadow:0 1px 3px #13285408}
+section{padding:13px var(--pad) 12px}
+header,summary,h2,.badge,button{display:flex;align-items:center}
+header{gap:8px;justify-content:space-between;margin-bottom:11px}
+h2,summary{margin:0;gap:10px;font-size:15px;font-weight:600}
+.icon{width:26px;height:26px;flex:none;display:grid;place-items:center;border-radius:7px;color:white}
+.icon svg{width:18px;height:18px;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.85;fill:none}
+.key-icon{background:#147bec}.mic-icon{background:#eb4965}.model-icon{background:#7664d9}
+.privacy-icon{background:#149776}.keys-icon{background:#728095}
+.badge{gap:6px;font-size:12px;font-weight:500;color:var(--muted);transition:color .18s var(--ease)}
+.badge::before{content:"";width:7px;height:7px;background:currentColor;border-radius:50%}
+.badge[data-state=ok]::before{background:var(--green)}
+.badge[data-state=bad],.bad{color:var(--red)}
+.controls{display:grid;grid-template-columns:minmax(0,1fr) repeat(2,84px);gap:8px}
+input,select,button{font:inherit;min-width:0;min-height:var(--control);color:inherit;border:0;border-radius:10px}
+input,select{background:var(--fill);width:100%;padding:0 10px;text-overflow:ellipsis;transition:box-shadow .16s var(--ease)}
+input::placeholder{color:var(--muted);opacity:1}
+select{cursor:pointer}
+option{color:var(--text);background:var(--surface)}
+button{justify-content:center;gap:6px;cursor:pointer;background:var(--fill);color:var(--blue);padding:0 10px;font-weight:550;
+  transition:transform .15s var(--ease),opacity .16s var(--ease),filter .16s var(--ease)}
+button.primary{background:var(--accent);color:white}
+button:disabled,select:disabled{opacity:.5;cursor:default}
+button,summary{user-select:none;touch-action:manipulation}
+button:active:not(:disabled){transform:scale(.96)}
+#play::before{content:"";border:5px solid transparent;border-left:8px solid currentColor;border-right:0}
+#play[aria-pressed=true]::before{border:0;width:9px;height:9px;border-radius:2px;background:currentColor}
+.hint{font-size:12.5px;line-height:1.5;color:var(--muted);margin:7px 1px 0;transition:color .16s var(--ease)}
+.hint.ok{color:var(--green)}.hint.bad{color:var(--red)}
+#level{width:25%;max-width:118px;height:6px;background:var(--fill);border-radius:4px;overflow:hidden}
+#level i{display:block;height:100%;background:var(--green);transform-origin:left;transform:scaleX(0);transition:transform .06s linear}
+#asrText:not(:empty){margin-top:10px;background:var(--fill);padding:8px 11px;border-radius:10px;white-space:pre-wrap;animation:reveal .18s var(--ease)}
+summary{list-style:none;border-radius:12px;padding:0 var(--pad);min-height:48px;cursor:pointer;font-size:14px;font-weight:500;transition:background-color .15s var(--ease)}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"";margin:0 3px 0 auto;width:7px;height:7px;border:solid var(--muted);border-width:1.6px 1.6px 0 0;
+  transform:rotate(45deg);transition:transform .2s var(--ease)}
+details[open] summary::after{transform:rotate(135deg)}
+details+details::before{content:"";display:block;margin-left:calc(var(--pad) + 36px);height:1px;background:var(--line)}
+.content{padding:2px var(--pad) 14px;font-size:13px;line-height:1.6}
+details[open] .content{animation:reveal .2s var(--ease)}
+@keyframes reveal{from{opacity:0;transform:translateY(-3px)}to{opacity:1;transform:translateY(0)}}
+dl,p,dd{margin:0}
+dl{display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:baseline;gap:8px 14px}
+dt,#dataNote{color:var(--muted)}
+dd{text-align:right;user-select:text}
+code,kbd{font:12px/1.5 "Cascadia Mono",Consolas,monospace}
+kbd{padding:2px 6px;background:var(--fill);border-radius:5px}
+#openLogs{margin:12px 0 0 auto}
+#logError:empty{display:none}
+#dataNote p+p{margin-top:7px}
+#close{min-width:88px;justify-self:end;background:var(--surface)}
+.preferences{display:flex;align-items:center;gap:10px}
+.preferences label{color:var(--muted);white-space:nowrap;padding-left:4px}
+#motion{width:auto;max-width:calc(100% - 142px);background:var(--surface);color:var(--blue);font-weight:600}
+.preferences #close{margin-left:auto}
+#motionError:empty{display:none}
+@media (hover:hover){
+  button:hover:not(:disabled){filter:brightness(.94)}
+  summary:hover{background:color-mix(in srgb,var(--fill) 60%,transparent)}
+}
+@media (max-width:430px){
+  main{--pad:12px;padding:10px;gap:10px}
+  .controls{grid-template-columns:repeat(2,minmax(0,1fr))}
+  input,select{grid-column:1/-1}
+  h2{font-size:14px;gap:7px}
+  dl{column-gap:8px}
+}
+</style>
+</head>
+<body>
+<main>
+<section aria-labelledby="keyTitle">
+  <header>
+    <h2 id="keyTitle"><span class="icon key-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24"><path d="M14 14a6 6 0 1 0-4-4l-7.5 7.5V21H7v-3h3v-2z"/><circle cx="16.5" cy="7.5" r="1" fill="currentColor" stroke="none"/></svg>
+    </span>DeepSeek API Key</h2>
+    <span id="keyStatus" class="badge" role="status">读取中</span>
+  </header>
+  <div class="controls">
+    <input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="粘贴 sk-… 密钥" aria-labelledby="keyTitle" aria-describedby="msg">
     <button id="testKey">测试连接</button>
+    <button id="saveKey" class="primary">保存</button>
   </div>
-  <div id="msg"></div>
+  <p id="msg" class="hint" role="status">密钥由 Windows 加密，不回显，也不写入日志。</p>
 </section>
 
-<section>
-  <h3>模型与本地识别</h3>
-  <div id="modelInfo"></div>
-  <div class="row" style="margin-top:8px"><button id="openLogs">打开日志目录</button></div>
-</section>
-
-<section>
-  <h3>麦克风测试</h3>
-  <div class="row">
-    <select id="micSel" style="min-width:320px"></select>
-    <button class="p" id="testMic">开始测试（3 秒）</button>
-    <button id="play">回放</button>
+<section aria-labelledby="micTitle">
+  <header>
+    <h2 id="micTitle"><span class="icon mic-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24"><rect x="8.5" y="2" width="7" height="13" rx="3.5"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4m-4 0h8"/></svg>
+    </span>麦克风</h2>
+    <div id="level" aria-hidden="true"><i></i></div>
+  </header>
+  <div class="controls">
+    <select id="micSel" aria-labelledby="micTitle" aria-describedby="asrMeta" disabled>
+      <option value="">跟随系统默认麦克风</option>
+    </select>
+    <button id="play" aria-pressed="false" disabled>回放</button>
+    <button id="testMic" class="primary" disabled>测试 3 秒</button>
   </div>
-  <div id="level"><i></i></div>
-  <div id="asrText"></div>
-  <div id="asrMeta"></div>
+  <div role="status" aria-atomic="true">
+    <div id="asrText"></div>
+    <p id="asrMeta" class="hint">语音提问也会使用这支麦克风。</p>
+  </div>
 </section>
 
-<section>
-  <h3>数据流与快捷键</h3>
-  <div id="dataNote"></div>
-  <div id="hotkeys" style="margin-top:8px"></div>
-</section>
-
-<div class="row" style="justify-content:flex-end">
-  <button id="close">关闭</button>
+<div class="group">
+  <details>
+    <summary><span class="icon model-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="3"/><path d="M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3M9 9h6v6H9z"/></svg>
+    </span>模型与日志</summary>
+    <div class="content">
+      <dl id="modelInfo">
+        <dt>当前版本</dt><dd id="version">—</dd>
+        <dt>云端模型</dt><dd><code id="model">—</code></dd>
+        <dt>本地语音</dt><dd><code id="asrModel">—</code></dd>
+        <dt>设置文件</dt><dd><code id="settingsPath">—</code></dd>
+        <dt>日志目录</dt><dd><code id="logsPath">—</code></dd>
+      </dl>
+      <button id="openLogs">打开日志目录</button>
+      <p id="logError" class="hint bad" role="status"></p>
+    </div>
+  </details>
+  <details>
+    <summary><span class="icon privacy-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24"><path d="M12 2 4 5v6c0 5 3.5 8.5 8 11 4.5-2.5 8-6 8-11V5zM8.5 12l2.5 2.5 5-5"/></svg>
+    </span>数据与隐私</summary>
+    <div class="content" id="dataNote">
+      <p>密钥保存在本机，使用 Windows DPAPI 加密。测试连接只查询 DeepSeek 的模型列表。</p>
+      <p>点击发送后，圈选问答会把确认的文字和矩形裁图发给 DeepSeek，最多 5 个区域。中英互译默认只发送确认或校正的原文及补充要求，勾选图片翻译的区域才会发送对应图片。</p>
+      <p>语音和原文识别、屏幕空白定位均在本机完成。应用不会为定位额外上传整屏，不附带历史问答，也不主动保存音频、截屏或问答正文。</p>
+    </div>
+  </details>
+  <details>
+    <summary><span class="icon keys-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2.5"/><path d="M6 9h.2M10 9h.2M14 9h.2M18 9h.2M6 12h.2M10 12h.2M14 12h.2M18 12h.2M8 15.5h8"/></svg>
+    </span>快捷键</summary>
+    <dl class="content" id="hotkeys"></dl>
+  </details>
 </div>
-
+<div class="preferences">
+  <label for="motion">动效</label>
+  <select id="motion" disabled>
+    <option value="system">跟随系统</option>
+    <option value="gentle">轻柔</option>
+    <option value="off">关闭</option>
+  </select>
+  <button id="close">完成</button>
+</div>
+<div id="motionError" class="bad" role="alert"></div>
+</main>
 <script>
+'use strict';
 const $ = id => document.getElementById(id);
 let stream = null, audioCtx = null, analyser = null, raf = null, mr = null, chunks = [], lastBlob = null;
 let micEpoch = 0, micBusy = false, closing = false, micTimer = null, playback = null, playbackUrl = null, savedMicrophoneId = '';
+const keyHint = $('msg').textContent;
+function hint(el, text, state = '') {
+  el.textContent = text;
+  el.className = 'hint ' + state;
+}
+function setAsr(text, meta, state) {
+  $('asrText').textContent = text;
+  hint($('asrMeta'), meta, state);
+}
+function showKeyStatus(info) {
+  const status = $('keyStatus');
+  status.dataset.state = info.hasKey ? 'ok' : info.encrypted ? 'bad' : '';
+  status.textContent = info.hasKey ? '已加密保存' : info.encrypted ? '读取失败' : '未设置';
+  $('key').placeholder = info.hasKey ? '输入新密钥以替换' : '粘贴 sk-… 密钥';
+  if (info.encrypted && !info.hasKey) hint($('msg'), '无法读取原密钥，请重新输入并保存。', 'bad');
+}
 
-function setMsg(t, ok){ $('msg').textContent = t; $('msg').className = ok === true ? 'ok' : ok === false ? 'bad' : ''; }
-function setAsr(t, meta){ $('asrText').textContent = t || ''; $('asrMeta').textContent = meta || ''; }
-
-async function loadInfo(){
-  const info = await window.m1.settingsInfo();
-  $('keyStatus').innerHTML = info.hasKey
-    ? '已保存（DPAPI 加密）：<span class="ok">可读取，连接状态请点击测试连接</span>'
-    : '<span class="bad">未配置 Key</span>';
-  $('modelInfo').innerHTML = `云端模型：<code>${info.model}</code>；本地识别：<code>${info.asrModel}</code>（${info.asrMB} MB）<br>设置文件：<code>${info.settingsPath}</code>`;
-  $('dataNote').innerHTML = '点击发送后，圈选问答会把确认的文字和矩形裁图发送给 DeepSeek（最多 5 区）。中英互译默认只发送你确认或校正的原文，只有勾选图片翻译的区域才发送对应图片。课堂音频和翻译原文识别在本机完成。<br>空白定位在本机分析屏幕，不额外发送整屏；不附上历史问答。音频、截屏和问答正文不由应用主动保存。';
-  $('hotkeys').innerHTML = Object.entries(info.hotkeys).map(([k,v]) => `<code>${v}</code> ${k}`).join('　');
-  savedMicrophoneId = typeof info.microphoneId === 'string' ? info.microphoneId : '';
+let savedMotion = 'system';
+const motionPreference = matchMedia('(prefers-reduced-motion: reduce)');
+function updateMotionLabel() {
+  $('motion').options[0].textContent = motionPreference.matches ? '跟随系统（关）' : '跟随系统';
+}
+updateMotionLabel();
+motionPreference.addEventListener('change', updateMotionLabel);
+$('motion').onchange = async () => {
+  const select = $('motion'), next = select.value;
+  select.disabled = true;
+  $('motionError').textContent = '';
+  try {
+    const result = await window.m1.saveMotion(next);
+    if (!result?.ok) throw new Error();
+    savedMotion = next;
+  } catch (_) {
+    select.value = savedMotion;
+    $('motionError').textContent = '未能保存动效设置，已恢复原选项。';
+  } finally { select.disabled = false; }
+};
+async function loadInfo() {
+  try {
+    const info = await window.m1.settingsInfo();
+    showKeyStatus(info);
+    $('version').textContent = info.label || info.version || '—';
+    savedMotion = ['gentle', 'off'].includes(info.motion) ? info.motion : 'system';
+    $('motion').value = savedMotion;
+    $('motion').disabled = false;
+    $('model').textContent = info.model;
+    $('asrModel').textContent = info.asrModel + (info.asrMB ? ' (' + info.asrMB + ' MB)' : '（未就绪）');
+    $('settingsPath').textContent = info.settingsPath;
+    $('logsPath').textContent = info.logsPath;
+    const names = { voice: '长按录音', lasso: '圈选提问', ball: '显示或隐藏浮球', panel: '显示或隐藏面板',
+      settings: '打开设置', clear: '清除本次', focus: '返回放映', quit: '退出应用' };
+    for (const [key, value] of Object.entries(info.hotkeys || {})) {
+      const name = document.createElement('dt'), description = document.createElement('dd');
+      const shortcut = document.createElement('kbd');
+      name.textContent = names[key] || key;
+      shortcut.textContent = value;
+      description.append(shortcut);
+      $('hotkeys').append(name, description);
+    }
+    savedMicrophoneId = typeof info.microphoneId === 'string' ? info.microphoneId : '';
+  } catch (_) {
+    $('keyStatus').textContent = '读取失败';
+    $('keyStatus').dataset.state = 'bad';
+    hint($('msg'), '无法读取本机设置，请重新打开设置窗口。', 'bad');
+  }
   await loadMics();
 }
 
-async function loadMics(){
+async function loadMics() {
   try {
-    const devs = await navigator.mediaDevices.enumerateDevices();
-    const mics = devs.filter(d => d.kind === 'audioinput');
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    const mics = devices.filter(d => d.kind === 'audioinput');
     const sel = $('micSel');
-    sel.innerHTML = '';
-    const system = document.createElement('option'); system.value = ''; system.textContent = '跟随系统默认麦克风'; sel.appendChild(system);
-    for (const d of mics) {
-      const o = document.createElement('option');
-      o.value = d.deviceId;
-      o.textContent = d.label || ('麦克风 ' + (sel.length + 1));
-      sel.appendChild(o);
-    }
-    if (savedMicrophoneId && !mics.some(device => device.deviceId === savedMicrophoneId)) {
-      const missing = document.createElement('option'); missing.value = savedMicrophoneId; missing.textContent = '已保存的麦克风当前不可用，请重新选择'; sel.appendChild(missing);
+    sel.replaceChildren(new Option('跟随系统默认麦克风', ''));
+    mics.forEach((d, i) => sel.add(new Option(d.label || '麦克风 ' + (i + 1), d.deviceId)));
+    if (savedMicrophoneId && !mics.some(d => d.deviceId === savedMicrophoneId)) {
+      sel.add(new Option('已保存的麦克风不可用', savedMicrophoneId));
+      setAsr('', '请重新选择麦克风。', 'bad');
     }
     sel.value = savedMicrophoneId;
-    if (!mics.length) setMsg('未找到麦克风，请连接设备并允许麦克风访问。', false);
-  } catch (e) { setMsg('枚举麦克风失败：' + e.message, false); }
+    if (!mics.length) setAsr('', '未找到麦克风，请连接设备并允许麦克风访问。', 'bad');
+  } catch (_) { setAsr('', '无法读取麦克风列表，请检查系统权限。', 'bad'); }
+  finally { busy(false); }
 }
+
 $('micSel').addEventListener('change', async () => {
   const id = $('micSel').value;
-  const result = await window.m1.saveMicrophone(id);
-  if (result?.ok) { savedMicrophoneId = id; setMsg('麦克风选择已保存；录音提问与本页测试使用同一设备。', true); }
-  else { $('micSel').value = savedMicrophoneId; setMsg(result?.error || '麦克风选择保存失败', false); }
+  stopPlayback();
+  busy(true);
+  try {
+    const result = await window.m1.saveMicrophone(id);
+    if (result?.ok) {
+      savedMicrophoneId = id;
+      lastBlob = null;
+      setAsr('', '已保存，语音提问与本页测试使用同一设备。', 'ok');
+    } else throw new Error();
+  } catch (_) {
+    $('micSel').value = savedMicrophoneId;
+    setAsr('', '未能保存，已恢复原麦克风。', 'bad');
+  } finally { busy(false); }
 });
-window.m1.onNotice(data => { if (data?.error) setAsr('', data.error); });
+window.m1.onNotice(data => { if (data?.error) setAsr('', data.error, 'bad'); });
 
 async function openMic(){
   const id = $('micSel').value;
@@ -126,13 +285,15 @@ function startLevel(){
     let sum = 0;
     for (let i=0;i<data.length;i++){ const v=(data[i]-128)/128; sum += v*v; }
     const rms = Math.sqrt(sum/data.length);
-    $('level').firstElementChild.style.width = Math.min(100, Math.round(rms*300)) + '%';
+    $('level').firstElementChild.style.transform = 'scaleX(' + Math.min(1, rms * 3) + ')';
     raf = requestAnimationFrame(draw);
   };
   draw();
 }
 function stopLevel(){
-  if (raf) cancelAnimationFrame(raf); raf = null;
+  if (raf !== null) cancelAnimationFrame(raf);
+  raf = null;
+  $('level').firstElementChild.style.transform = 'scaleX(0)';
   if (audioCtx) { audioCtx.close().catch(()=>{}); audioCtx = null; }
   if (stream) { stream.getTracks().forEach(t=>t.stop()); stream = null; }
 }
@@ -160,78 +321,136 @@ async function toWav(blob){
   return btoa(b);
 }
 
-$('testMic').onclick = () => runMicTest();
-async function runMicTest(){
+function busy(value) {
+  micBusy = value;
+  $('testMic').disabled = $('micSel').disabled = value;
+  $('play').disabled = value || !lastBlob;
+  if (!value) $('testMic').textContent = '测试 3 秒';
+}
+
+$('testMic').onclick = runMicTest;
+async function runMicTest() {
   if (micBusy || closing) return;
   const generation = ++micEpoch;
+  const current = () => !closing && generation === micEpoch;
+  stopPlayback();
+  lastBlob = null;
   busy(true);
   try {
-    setMsg(''); setAsr('', '录音 3 秒…');
+    setAsr('', '正在打开麦克风…');
     stopLevel();
     await openMic();
-    if (closing || generation !== micEpoch) { stopLevel(); return; }
+    if (!current()) { stopLevel(); return; }
     startLevel();
     chunks = [];
     mr = new MediaRecorder(stream, { mimeType: 'audio/webm;codecs=opus' });
     mr.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
     mr.onstop = async () => {
+      clearTimeout(micTimer);
       stopLevel();
-      if (closing || generation !== micEpoch) return;
+      if (!current()) return;
       const blob = new Blob(chunks, { type: 'audio/webm' });
-      lastBlob = blob;
+      chunks = [];
       try {
-        if (blob.size < 1000) { setAsr('', '录音太短'); return; }
+        if (blob.size < 1000) { setAsr('', '录音太短，请重试。', 'bad'); return; }
+        lastBlob = blob;
+        $('play').disabled = false;
+        $('testMic').textContent = '识别中…';
+        setAsr('', '正在本机识别录音…');
         const t0 = performance.now();
         const wav = await toWav(blob);
-        if (closing || generation !== micEpoch) return;
+        if (!current()) return;
         const res = await window.m1.asr(wav);
-        if (closing || generation !== micEpoch) return;
+        if (!current()) return;
         const ms = Math.round(performance.now() - t0);
-        if (!res.ok) { setAsr('', '识别失败：' + (res.error || '')); return; }
-        setAsr(res.text || '（空）', `识别耗时 ${ms} ms`);
-      } catch (e) { setAsr('', '识别异常：' + e.message); }
-      finally { if (!closing && generation === micEpoch) busy(false); }
+        if (!res.ok) { setAsr('', res.error || '识别失败，请重试。', 'bad'); return; }
+        setAsr(res.text || '未识别到语音', '本机识别用时 ' + ms + ' ms');
+      } catch (_) { if (current()) setAsr('', '录音识别失败，请重试。', 'bad'); }
+      finally { if (current()) busy(false); }
     };
     mr.start();
-    busy(true);
+    $('testMic').textContent = '录音中…';
+    setAsr('', '请说话，3 秒后自动停止。');
     const recorder = mr;
-    micTimer = setTimeout(() => { try { recorder.stop(); } catch(e){} stopLevel(); }, 3000);
-  } catch (e) { setMsg('麦克风不可用：' + e.message, false); stopLevel(); busy(false); }
+    micTimer = setTimeout(() => {
+      if (recorder.state !== 'inactive') recorder.stop();
+      stopLevel();
+    }, 3000);
+  } catch (error) {
+    const denied = error?.name === 'NotAllowedError';
+    setAsr('', denied ? '请在 Windows 隐私设置中允许使用麦克风。' : '无法使用麦克风，请检查设备或重新选择。', 'bad');
+    stopLevel();
+    busy(false);
+  }
 }
-function busy(b){ micBusy = b; $('testMic').disabled = b; $('micSel').disabled = b; $('testMic').textContent = b ? '测试中…' : '开始测试（3 秒）'; }
 
-$('play').onclick = () => {
-  if (!lastBlob) { setMsg('还没有录音', false); return; }
+function stopPlayback() {
   if (playback) playback.pause();
   if (playbackUrl) URL.revokeObjectURL(playbackUrl);
-  playbackUrl = URL.createObjectURL(lastBlob); playback = new Audio(playbackUrl);
-  playback.play().catch(() => setMsg('回放失败，请重试', false));
+  playbackUrl = playback = null;
+  $('play').setAttribute('aria-pressed', 'false');
+  $('play').textContent = '回放';
+}
+$('play').onclick = () => {
+  if (playback) { stopPlayback(); return; }
+  if (!lastBlob) return;
+  playbackUrl = URL.createObjectURL(lastBlob);
+  const player = playback = new Audio(playbackUrl);
+  $('play').setAttribute('aria-pressed', 'true');
+  $('play').textContent = '停止';
+  player.onended = () => { if (player === playback) stopPlayback(); };
+  player.play().catch(() => {
+    if (player !== playback) return;
+    stopPlayback();
+    hint($('asrMeta'), '回放失败，请重试。', 'bad');
+  });
 };
 
-$('saveKey').onclick = async () => {
-  const k = $('key').value.trim();
-  if (!k) { setMsg('请输入 Key', false); return; }
-  const r = await window.m1.saveKey(k);
-  if (r.ok) { $('key').value = ''; setMsg('已加密保存', true); loadInfo(); }
-  else setMsg('保存失败：' + r.error, false);
+async function useKey(save) {
+  const input = $('key'), key = input.value.trim();
+  if (input.readOnly) return;
+  if (save && !key) { hint($('msg'), '请输入 API Key。', 'bad'); input.focus(); return; }
+  $('saveKey').disabled = $('testKey').disabled = input.readOnly = true;
+  hint($('msg'), save ? '正在加密保存…' : '正在查询模型列表…');
+  try {
+    if (save) {
+      const result = await window.m1.saveKey(key);
+      if (!result?.ok) { hint($('msg'), result?.error || '保存失败，请重试。', 'bad'); return; }
+      input.value = '';
+      const info = await window.m1.settingsInfo();
+      showKeyStatus(info);
+      if (info.hasKey) hint($('msg'), '已加密保存，可测试连接。', 'ok');
+      else hint($('msg'), '密钥已写入，但无法读取，请重新保存。', 'bad');
+    } else {
+      const result = await window.m1.testKey(key);
+      if (!result?.ok) { hint($('msg'), result?.error || '连接失败，请重试。', 'bad'); return; }
+      hint($('msg'), '已查到 deepseek-flash，实际问答仍需验证。' + (key ? '输入的密钥尚未保存。' : ''), 'ok');
+    }
+  } catch (_) {
+    hint($('msg'), save ? '无法确认保存结果，请重新打开设置。' : '无法查询模型列表，请重试。', 'bad');
+  } finally { $('saveKey').disabled = $('testKey').disabled = input.readOnly = false; }
+}
+$('key').oninput = () => hint($('msg'), keyHint);
+$('key').onkeydown = event => { if (event.key === 'Enter' && !event.isComposing) useKey(true); };
+$('saveKey').onclick = () => useKey(true);
+$('testKey').onclick = () => useKey(false);
+$('openLogs').onclick = async () => {
+  $('logError').textContent = '';
+  try { await window.m1.openLogs(); }
+  catch (_) { $('logError').textContent = '请使用上方路径打开日志目录。'; }
 };
-$('testKey').onclick = async () => {
-  setMsg('测试中…');
-  const r = await window.m1.testKey($('key').value.trim());
-  if (r.ok) setMsg('模型列表可访问，deepseek-flash 已列出；实际问答还需你发送样例核验。', true);
-  else setMsg('连接失败：' + r.error, false);
-};
-$('openLogs').onclick = () => window.m1.openLogs();
 $('close').onclick = () => window.close();
-function cleanup(){
+function cleanup() {
+  if (closing) return;
   closing = true; micEpoch++; clearTimeout(micTimer);
   try { if (mr && mr.state !== 'inactive') mr.stop(); } catch (_) {}
   stopLevel();
-  if (playback) playback.pause();
-  if (playbackUrl) URL.revokeObjectURL(playbackUrl);
+  stopPlayback();
+  lastBlob = null;
 }
 window.addEventListener('pagehide', cleanup);
 window.addEventListener('beforeunload', cleanup);
 loadInfo();
 </script>
-</body></html>
+</body>
+</html>

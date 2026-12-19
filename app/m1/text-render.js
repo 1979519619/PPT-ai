@@ -36,23 +36,28 @@
     return element;
   }
 
-  function glyphHeight(text, fontSize) {
-    const canvas = document.createElement('canvas');
-    const context = canvas.getContext('2d');
-    if (!context) return null;
-    context.font = '400 ' + fontSize + 'px ' + FONT_FAMILY;
+  function glyphSample(text) {
     // Use visible characters from this translation, rather than assuming Latin
     // and CJK occupy the same fraction of the CSS em box.
-    const sample = String(text || '').replace(/\s+/g, '').slice(0, 160) || '国Ag';
+    return String(text || '').replace(/\s+/g, '').slice(0, 160) || '国Ag';
+  }
+
+  function measureGlyphs(context, sample, fontSize) {
+    if (!context) return null;
+    context.font = '400 ' + fontSize + 'px ' + FONT_FAMILY;
     const metrics = context.measureText(sample);
     const height = metrics.actualBoundingBoxAscent + metrics.actualBoundingBoxDescent;
     return Number.isFinite(height) && height > 0 ? height : null;
   }
 
+  function glyphHeight(text, fontSize) {
+    return measureGlyphs(document.createElement('canvas').getContext('2d'), glyphSample(text), fontSize);
+  }
+
   async function measureBatch(requests) {
     const root = document.getElementById('measure-root');
     if (!root || !Array.isArray(requests)) throw new Error('invalid-measure-document');
-    root.replaceChildren();
+    const fragment = document.createDocumentFragment();
     const prepared = [];
     try {
       for (const request of requests) {
@@ -60,33 +65,50 @@
         if (!Number.isFinite(width) || width < 8 || width > 16384) continue;
         const text = String(request.text || '');
         const samples = [];
+        let template;
         for (const fontSize of request.fontSizes || []) {
           if (!Number.isFinite(fontSize) || fontSize < 8 || fontSize > 128) continue;
-          const element = applyTextStyle(document.createElement('div'));
-          element.className = 'ppt-measure-text';
-          Object.assign(element.style, {
-            position: 'absolute', left: '0', top: '0', width: width + 'px',
-            fontSize: fontSize + 'px', height: 'auto', minHeight: '0',
-            maxHeight: 'none', overflow: 'visible'
-          });
-          element.innerHTML = renderMath(text);
-          root.appendChild(element);
-          // Resolve styles before waiting for the local font faces they need.
-          element.getBoundingClientRect();
+          // The calibration pass needs only the system-font ink metrics.
+          if (request.glyphOnly === true) {
+            samples.push({ fontSize });
+            continue;
+          }
+          // Parse KaTeX and HTML once. Deep clones retain the same markup
+          // while allowing each size to wrap and overflow independently.
+          if (!template) {
+            template = applyTextStyle(document.createElement('div'));
+            template.className = 'ppt-measure-text';
+            Object.assign(template.style, {
+              position: 'absolute', left: '0', top: '0', width: width + 'px',
+              height: 'auto', minHeight: '0', maxHeight: 'none', overflow: 'visible'
+            });
+            template.innerHTML = renderMath(text);
+          }
+          const element = samples.length ? template.cloneNode(true) : template;
+          element.style.fontSize = fontSize + 'px';
+          fragment.appendChild(element);
           samples.push({ fontSize, element });
         }
-        prepared.push({ id: String(request.id), text, width, samples });
+        prepared.push({ id: String(request.id), sample: glyphSample(text), width, samples });
       }
-      if (document.fonts?.ready) await document.fonts.ready;
+      // Resolve the entire batch together so all local font faces are requested
+      // before waiting for them. Keep layout reads separate from DOM writes.
+      if (fragment.firstChild) {
+        root.replaceChildren(fragment);
+        root.getBoundingClientRect();
+      }
+      await document.fonts?.ready;
+      const context = document.createElement('canvas').getContext('2d');
       return prepared.map(request => ({
         id: request.id,
         measurements: request.samples.map(({ fontSize, element }) => {
+          const ink = measureGlyphs(context, request.sample, fontSize);
+          if (!element) return { fontSize, glyphHeight: ink };
           const rect = element.getBoundingClientRect();
           const height = Math.ceil(Math.max(rect.height, element.scrollHeight)) + 1;
           const overflow = element.scrollWidth > element.clientWidth + 1 ||
             !Number.isFinite(height) || height <= 0 || height > 20000;
-          return { fontSize, width: request.width, height, overflow,
-            glyphHeight: glyphHeight(request.text, fontSize) };
+          return { fontSize, width: request.width, height, overflow, glyphHeight: ink };
         })
       }));
     } finally {

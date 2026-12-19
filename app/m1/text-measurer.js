@@ -81,7 +81,7 @@ function createTextMeasurer({ BrowserWindow, log = () => {} }) {
     }
     const sanitized = requests.map(request => ({
       id: String(request.id), text: String(request.text || ''),
-      width: Number(request.width),
+      width: Number(request.width), glyphOnly: request.glyphOnly === true,
       fontSizes: [...new Set((Array.isArray(request.fontSizes) ? request.fontSizes : [])
         .filter(size => Number.isFinite(size) && size >= 8 && size <= 128))].slice(0, 24)
     }));

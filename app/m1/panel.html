@@ -8,65 +8,80 @@
 <script src="../node_modules/katex/dist/katex.min.js"></script>
 <script src="text-render.js"></script>
 <title>PPT-AI 课堂助手</title>
-<style>
-*{box-sizing:border-box}
-:root{color-scheme:dark}
-body{margin:0;font:15px/1.6 "Microsoft YaHei",sans-serif;background:#111827;color:#e5e7eb;overflow:auto}
-#app{min-height:100vh;padding:14px;display:flex;flex-direction:column;gap:12px;min-width:0}
-header{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
-h1{font-size:18px;margin:0}h2{font-size:16px;margin:0 0 8px}
-.header-actions,.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.badge{font-size:12px;background:#1e3a8a;color:#bfdbfe;padding:3px 9px;border-radius:12px}
-.muted,.hint{font-size:12px;color:#9ca3af}.hint{margin:6px 0 0}
-#status{font-size:14px;min-height:23px}#err{color:#fca5a5;white-space:pre-wrap;overflow-wrap:anywhere}
-button,select{font:inherit;min-height:44px;border:1px solid #475569;border-radius:8px;background:#374151;color:#f8fafc;padding:8px 13px;touch-action:manipulation}
-button{cursor:pointer}button:disabled{opacity:.5;cursor:default}button:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid #93c5fd;outline-offset:2px}
-button.primary{background:#2563eb;border-color:#3b82f6}button.danger{background:#7f1d1d;border-color:#b91c1c;color:#fee2e2}
-#mic{flex:1;min-width:190px;font-weight:700;background:#1d4ed8;border-color:#3b82f6}#mic.rec{background:#b91c1c;border-color:#ef4444}
-.card{background:#0b1220;border:1px solid #334155;border-radius:10px;padding:12px;min-width:0}
-label{display:block;font-weight:600;margin-bottom:6px}textarea{display:block;width:100%;min-height:96px;resize:vertical;background:#111827;color:#f8fafc;border:1px solid #475569;border-radius:8px;padding:10px;font:16px/1.6 "Microsoft YaHei",sans-serif;overflow-wrap:anywhere}
-.editor-meta{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:5px 0 12px}
-#count.over-limit{color:#fca5a5;font-weight:700}
-#thumbs{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-bottom:12px}figure{margin:0;min-width:0}figure img{display:block;max-width:100%;width:100%;height:100px;object-fit:contain;background:#f1f5f9;border:1px solid #64748b;border-radius:6px}figcaption{font-size:12px;color:#cbd5e1;margin-top:3px}
-#direction-row{margin-bottom:12px}#direction-row label{font-weight:400;margin:0}#direction{min-width:150px}
-#source-editors{margin-bottom:12px}.source-editor{margin:10px 0;padding:10px;border:1px solid #475569;border-radius:8px}.source-editor textarea{min-height:76px}.source-mode{font-size:13px;font-weight:400;display:flex;align-items:center;gap:8px;margin:8px 0}.source-mode input{width:20px;height:20px;flex:0 0 20px}.source-warning{color:#fcd34d;font-size:13px;white-space:pre-wrap}.source-preview{display:block;width:100%;height:120px;background:#f1f5f9;border:1px solid #64748b;border-radius:6px}.placement-note{font-size:13px;color:#93c5fd;margin-top:6px}
-#answer{min-height:130px}#text,.translation-text{white-space:pre-wrap;overflow-wrap:anywhere;font-size:16px;line-height:1.7}#text:empty{min-height:34px}
-.translation-card{padding:12px 0;border-top:1px solid #334155}.translation-card:first-child{padding-top:0;border-top:0}.translation-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:7px}.translation-head strong{font-size:14px}.translation-error{color:#fca5a5;font-size:13px}
-.katex-display{overflow-x:auto;overflow-y:hidden;margin:8px 0}.result-actions{margin-top:12px}.result-actions button{flex:1;min-width:100px}
-#toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);z-index:10;max-width:calc(100vw - 28px);padding:10px 16px;border-radius:8px;background:#14532d;border:1px solid #4ade80;color:#f0fdf4;box-shadow:0 4px 16px #0008;pointer-events:none;overflow-wrap:anywhere}#toast.bad{background:#7f1d1d;border-color:#f87171}
-.hidden{display:none!important}
-@media(max-width:430px){#app{padding:10px;gap:10px}.header-actions{width:100%;justify-content:space-between}.row>*{flex:1}.row label{flex:none}#thumbs{grid-template-columns:repeat(2,minmax(0,1fr))}}
-</style>
+<link rel="stylesheet" href="ui.css">
+<link rel="stylesheet" href="panel.css">
 </head>
 <body>
+<svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="trash" viewBox="0 0 24 24"><path d="M3 6h18m-12 0V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2m-10 0 1 13q0 2 2 2h8q2 0 2-2l1-13m-9 4v7m4-7v7"/></symbol>
+  <symbol id="cog" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.4"/><path d="m10 2-.7 2.2-2 .9-2.2-1L2.8 7l1.3 2-.7 2-1.5.6V14l2 .8.9 2-1.1 2 2.7 2.1 2.1-1 1.7.6.7 1.5h2.8l.7-2 2-.8 2.1 1 2.2-2.7-1.1-2.1.7-1.9 1.9-.7V10l-2.2-.8-1-1.9.9-2L17 3l-2 1.2-1.7-.6L13 2Z"/></symbol>
+  <symbol id="microphone" viewBox="0 0 24 24"><rect x="8.5" y="2" width="7" height="13" rx="3.5"/><path d="M5 11.5a7 7 0 0 0 14 0M12 19v3m-3 0h6"/></symbol>
+  <symbol id="return" viewBox="0 0 24 24"><path d="M4 10a8.5 8.5 0 1 1 1 8M4 4v6h6"/></symbol>
+  <symbol id="up" viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7" stroke-width="2.4"/></symbol>
+  <symbol id="down" viewBox="0 0 24 24"><path d="m5 9 7 7 7-7" stroke-width="2.2"/></symbol>
+  <symbol id="shield" viewBox="0 0 24 24"><path d="m12 2 8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5zM8 11.5l3 3 5-5"/></symbol>
+  <symbol id="duplicate" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="14" rx="3"/><path d="M5 16H4a2 2 0 0 1-2-2V5a3 3 0 0 1 3-3h9a2 2 0 0 1 2 2v1"/></symbol>
+  <symbol id="movebox" viewBox="0 0 24 24"><path d="M3 8V5q0-2 2-2h3m8 0h3q2 0 2 2v3m0 8v3q0 2-2 2h-3m-8 0H5q-2 0-2-2v-3"/><rect x="7" y="9" width="10" height="6" rx="1.5"/></symbol>
+  <symbol id="pencil" viewBox="0 0 24 24"><path d="m3 21 1.2-5.1L16.7 3.4q1.5-1.5 3 0l1 1q1.5 1.5 0 3L8.2 19.9zM14 6l4 4"/></symbol>
+</svg>
 <main id="app">
   <header>
-    <h1 id="app-title">PPT-AI 课堂助手</h1>
-    <div class="header-actions"><span id="scene" class="badge">普通窗口</span><button id="gear" type="button">设置</button><button id="hide" type="button">收起</button></div>
+    <img class="logo" alt="" src="classroom.svg" draggable="false">
+    <h1 id="app-title">课堂助手</h1>
+    <span id="scene">普通窗口</span>
+    <nav aria-label="面板操作">
+      <button id="clear" aria-label="清除本次" title="清除本次 · Ctrl + Alt + C"><svg class="icon"><use href="#trash"/></svg></button>
+      <button id="gear" aria-label="设置" title="设置 · Ctrl + Alt + S"><svg class="icon"><use href="#cog"/></svg></button>
+      <button id="hide" aria-label="收起" title="收起面板"><svg class="icon"><use href="#down"/></svg></button>
+    </nav>
   </header>
-  <div id="status" role="status" aria-live="polite">待机</div>
-  <section aria-label="录音">
-    <div class="row"><button id="mic" type="button" aria-pressed="false">开始录音</button><button id="clear" type="button">清除本次</button></div>
-    <p id="mic-hint" class="hint">点一下开始，再点一下停止；快捷键 Ctrl+Alt+Space 按住说话、松开停止。每次最长 30 秒。</p>
-  </section>
+  <div id="err" role="alert"></div>
   <section id="confirm" class="card" aria-labelledby="editor-title">
-    <h2 id="editor-title">确认问题后发送</h2>
-    <div id="thumbs" class="hidden" aria-label="将发送的圈选图片"></div>
-    <div id="direction-row" class="row hidden"><label for="direction">翻译方向</label><select id="direction"><option value="auto">自动识别中英</option><option value="zh-en">中文 → 英文</option><option value="en-zh">英文 → 中文</option></select></div>
-    <div id="source-editors" class="hidden" aria-label="确认本机识别的原文"></div>
-    <label id="question-label" for="q">问题</label>
-    <textarea id="q" aria-describedby="selection-hint count" placeholder="可输入问题，也可录音后检查并修改识别文字，最多 300 字。"></textarea>
-    <div class="editor-meta"><span id="selection-hint" class="muted">只有点击发送后，问题和本次图片才会送往 DeepSeek。</span><span id="count" class="muted" aria-live="polite">0 / 300</span></div>
-    <div class="row"><button id="send" class="primary" type="button">确认发送</button><button id="again" type="button">重说（替换文字）</button><button id="cancel" type="button">取消本次</button></div>
+    <h2 id="editor-title" class="sr">确认问题后发送</h2>
+    <div class="scroll" id="editor-scroll">
+      <div id="direction-row" class="hidden">
+        <label for="direction">翻译方向</label><div id="regions" role="group" aria-label="切换待核对的原文"></div>
+        <select id="direction"><option value="auto">自动识别中英</option><option value="zh-en">中文 → 英文</option><option value="en-zh">英文 → 中文</option></select>
+      </div>
+      <div id="thumbs" class="hidden" aria-label="本次选区预览"></div>
+      <div id="source-editors" class="hidden" aria-label="确认本机识别的原文"></div>
+      <label id="question-label" class="sr" for="q">问题</label>
+      <textarea id="q" rows="2" spellcheck="false" aria-describedby="selection-hint count" placeholder="输入问题，或点下方录音…"></textarea>
+    </div>
+    <div class="editor-meta"><span id="keys">Enter 发送 · Shift + Enter 换行</span><span id="count" aria-live="polite">0 / 300</span></div>
+    <div class="actions">
+      <button id="mic" aria-pressed="false" title="按住 Ctrl + Alt + Space 说话，最长 30 秒" aria-describedby="mic-hint"><svg class="icon"><use href="#microphone"/></svg><span id="mic-label">录音</span><span id="duration"></span></button>
+      <span id="mic-hint" class="sr">点一下开始，再点一下停止。按住 Ctrl + Alt + Space 说话，松开停止。每次最长 30 秒。</span>
+      <button id="again" class="quiet" aria-label="重说并替换当前文字" title="重说并替换当前文字"><svg class="icon"><use href="#return"/></svg>重说</button>
+      <button id="send" class="primary"><span id="send-label">确认发送</span><svg class="icon"><use href="#up"/></svg></button>
+    </div>
   </section>
   <section id="answer" class="card hidden" aria-labelledby="answer-title">
-    <h2 id="answer-title">回答</h2>
-    <div id="text" aria-live="off"></div>
-    <div id="translations" class="hidden"></div>
-    <div class="row result-actions"><button id="stop" class="danger hidden" type="button">停止请求</button><button id="copy" type="button">复制全部回答</button><button id="place" class="hidden" type="button">选择放置区域 / 重新放置</button><button id="edit" type="button">返回编辑</button></div>
+    <div class="result-head"><h2 id="answer-title">回答</h2>
+      <button id="copy" class="quiet" title="复制全部回答"><svg class="icon"><use href="#duplicate"/></svg><span id="copy-label">复制</span></button>
+    </div>
+    <div class="scroll" id="answer-scroll" tabindex="0" aria-label="回答内容">
+      <div id="text" aria-live="off"></div>
+      <div id="translations" class="hidden"></div>
+      <div id="thinking" aria-hidden="true"><i></i><i></i><i></i></div>
+    </div>
+    <div class="actions">
+      <button id="edit"><svg class="icon"><use href="#pencil"/></svg>返回编辑</button>
+      <button id="stop" class="danger hidden">停止请求</button>
+      <button id="place" class="primary hidden"><svg class="icon"><use href="#movebox"/></svg><span id="place-label">放置回答</span></button>
+    </div>
   </section>
-  <div id="err" role="alert"></div>
+  <footer>
+    <div id="meta"><svg class="icon"><use href="#shield"/></svg><span id="selection-hint">确认后将问题发送至 DeepSeek</span></div>
+    <div id="status" role="status" aria-live="polite"></div>
+    <button id="backAnswer" class="quiet hidden">查看回答</button>
+    <button id="cancel" class="quiet" title="清除并收起">取消</button>
+  </footer>
 </main>
+<dialog id="preview" aria-label="选区大图">
+  <div class="result-head"><strong id="preview-name"></strong><button id="zoom" class="quiet">原始大小</button><button id="close-preview" class="primary">完成</button></div>
+  <div class="preview-scroll"><img id="large-image" alt="本次选区原图"></div>
+</dialog>
 <div id="toast" class="hidden" role="status" aria-live="polite"></div>
 <script>
 'use strict';
@@ -76,25 +91,74 @@ const textEl = $('text'), translationsEl = $('translations');
 const MAX_QUESTION_CHARS = 300;
 const QUESTION_LIMIT_ERROR = '问题或补充要求超过 300 字，请删减后再发送，文字已保留。';
 let task = 'ask', selectionId = null, pendingImages = [];
-let pendingSources = [], sourcesPending = false;
+let pendingSources = [], sourcesPending = false, selectedSource = 0;
 let microphoneId = '';
 const settingsReady = window.m1.settingsInfo().then(info => {
   microphoneId = typeof info.microphoneId === 'string' ? info.microphoneId : '';
-  if (info.label) { $('app-title').textContent = info.label; document.title = info.label; }
+  if (info.label) { $('app-title').title = info.label; document.title = info.label; }
 }).catch(() => {});
 let currentRequestId = null, requestBusy = false, resultTask = 'ask', canPlace = false;
 let raw = '', translations = [], renderFrame = null, requestSequence = 0, toastTimer = null, viewEpoch = 0;
 let audioEpoch = 0, recSession = null, micState = 'idle';
 const audioContexts = new Set();
 
-function setStatus(value){ $('status').textContent = value; }
+let panelMode, sizeQueued = false;
+document.addEventListener('visibilitychange', () => {
+  $('app').classList.toggle('revealed', !document.hidden);
+});
+function syncPanel(){
+  if (sizeQueued) return;
+  sizeQueued = true;
+  queueMicrotask(() => {
+    sizeQueued = false;
+    const result = !answerBox.classList.contains('hidden');
+    const mode = result ? (requestBusy && !raw ? 'write' : 'answer') : task === 'translate' ? 'translate' :
+      pendingImages.length > 1 ? 'photos' : pendingImages.length ? 'photo' : 'write';
+    if (mode === panelMode) return;
+    panelMode = mode;
+    $('editor-scroll').scrollTop = 0;
+    if (result) $('answer-scroll').scrollTop = 0;
+    window.m1.panelSize(mode).catch(() => {});
+  });
+}
+function setStatus(value){ $('status').textContent = value === '待机' ? '' : value; }
 function setErr(value){ $('err').textContent = value || ''; }
+function closePreview(){
+  if ($('preview').open) $('preview').close();
+  $('large-image').removeAttribute('src');
+}
+function openPreview(index){
+  if (!pendingImages[index]) return;
+  $('large-image').classList.remove('zoomed');
+  $('large-image').src = pendingImages[index];
+  $('preview-name').textContent = '区域 ' + (index + 1);
+  $('zoom').textContent = '原始大小';
+  $('preview').showModal();
+}
+$('preview').addEventListener('close', () => { if (!$('preview').open) $('large-image').removeAttribute('src'); });
+$('close-preview').onclick = closePreview;
+$('zoom').onclick = () => {
+  const zoomed = $('large-image').classList.toggle('zoomed');
+  $('zoom').textContent = zoomed ? '适应窗口' : '原始大小';
+};
+function privacyHint(){
+  if (task === 'translate') {
+    const images = pendingSources.filter(item => item.mode === 'image');
+    if (!images.length) return '确认后仅发送文字，不发送图片';
+    if (pendingSources.length > images.length) return '第 ' + images.map(item => Number(item.id) + 1).join('、') + ' 区将发送图片，其他区发文字';
+    return '确认后将发送 ' + images.length + ' 张图片' + (q.value.trim() ? '和文字' : '');
+  }
+  return pendingImages.length ? '确认后将发送 ' + pendingImages.length + ' 张图片和问题' : '确认后将问题发送至 DeepSeek';
+}
 function questionCharCount(value){ return Array.from(value).length; }
 function updateCount(){
   const count = questionCharCount(q.value), overLimit = count > MAX_QUESTION_CHARS;
   $('count').textContent = count + ' / ' + MAX_QUESTION_CHARS + (overLimit ? '（超出 ' + (count - MAX_QUESTION_CHARS) + ' 字，请删减）' : '');
   $('count').classList.toggle('over-limit', overLimit);
   q.setAttribute('aria-invalid', String(overLimit));
+  $('again').classList.toggle('hidden', !count || micState !== 'idle');
+  $('send').disabled = requestBusy || micState !== 'idle' || (!pendingImages.length && !q.value.trim()) || (task === 'translate' && sourcesPending);
+  $('cancel').classList.toggle('hidden', confirmBox.classList.contains('hidden') || (!pendingImages.length && !count && micState === 'idle'));
   if (!overLimit && $('err').textContent === QUESTION_LIMIT_ERROR) {
     setErr('');
     if ($('status').textContent === '识别文字已完整保留，请删减到 300 字以内') setStatus('请检查识别文字，确认后发送');
@@ -110,13 +174,28 @@ function closeAudioContext(context){
 }
 function updateControls(){
   const audioBusy = micState !== 'idle';
+  const editing = !confirmBox.classList.contains('hidden');
+  $('app').dataset.active = micState === 'recording' ? 'recording' : requestBusy || audioBusy || sourcesPending ? 'busy' : '';
+  $('backAnswer').classList.toggle('hidden', !editing || audioBusy || (!raw && !translations.length));
+  $('selection-hint').textContent = privacyHint();
+  $('app').classList.toggle('has-selection', editing && pendingImages.length > 0);
+  $('meta').classList.toggle('uses-image', task === 'translate' && pendingSources.some(item => item.mode === 'image'));
+  for (const [i, tab] of Array.from($('regions').children).entries()) {
+    const usesImage = pendingSources[i]?.mode === 'image';
+    tab.classList.toggle('image-source', usesImage);
+    tab.title = '区域 ' + (i + 1) + (usesImage ? ' · 将发送图片' : ' · 仅发送原文');
+    tab.setAttribute('aria-label', tab.title);
+  }
+  $('meta').classList.toggle('hidden', !editing);
+  $('hide').title = requestBusy ? '收起面板，继续生成' : '收起面板';
+  syncPanel();
   micBtn.classList.toggle('rec', micState === 'recording' || micState === 'starting');
   micBtn.setAttribute('aria-pressed', String(micState === 'recording' || micState === 'starting'));
-  micBtn.textContent = micState === 'starting' ? '取消启动录音' : micState === 'recording' ? '停止录音' : micState === 'processing' ? '识别中…' : '开始录音';
+  $('mic-label').textContent = micState === 'starting' ? '取消录音' : micState === 'recording' ? '停止' : micState === 'processing' ? '识别中' : '录音';
+  if (micState !== 'recording') $('duration').textContent = '';
   micBtn.disabled = requestBusy || micState === 'processing';
-  $('again').textContent = micState === 'starting' || micState === 'recording' ? '停止重说' : '重说（替换文字）';
   $('again').disabled = requestBusy || micState === 'processing';
-  $('send').disabled = requestBusy || audioBusy || (task === 'translate' && sourcesPending);
+  updateCount();
   $('direction').disabled = requestBusy || audioBusy;
   q.disabled = requestBusy;
   $('source-editors').querySelectorAll('textarea,input').forEach(input => { input.disabled = requestBusy || sourcesPending || (input.tagName === 'TEXTAREA' && input.dataset.imageMode === 'true'); });
@@ -131,6 +210,7 @@ function cancelAudio(){
   recSession = null;
   if (session) {
     session.discard = true;
+    clearInterval(session.clock);
     clearTimeout(session.timer);
     if (session.recorder) {
       session.recorder.ondataavailable = null;
@@ -165,15 +245,15 @@ function renderTranslations(){
     const card = document.createElement('div'); card.className = 'translation-card';
     const head = document.createElement('div'); head.className = 'translation-head';
     const title = document.createElement('strong'); title.textContent = '区域 ' + (item.index + 1);
-    const copy = document.createElement('button'); copy.type = 'button'; copy.textContent = '复制这段译文'; copy.disabled = !item.text || !!item.error;
+    const copy = document.createElement('button'); copy.type = 'button'; copy.className = 'quiet'; copy.textContent = '复制'; copy.disabled = !item.text || !!item.error;
     copy.onclick = () => copyText(item.text);
     const actions = document.createElement('div'); actions.className = 'row'; actions.append(copy);
     if (canPlace && !requestBusy && !item.error) {
-      const place = document.createElement('button'); place.type = 'button'; place.textContent = '放置这段译文'; place.disabled = !item.text;
+      const place = document.createElement('button'); place.type = 'button'; place.className = 'quiet'; place.textContent = '放置'; place.disabled = !item.text;
       place.onclick = () => placeResult(item.index); actions.append(place);
     }
     head.append(title, actions);
-    const body = document.createElement('div'); body.className = 'translation-text'; body.textContent = item.text;
+    const body = document.createElement('div'); body.className = 'translation-text'; body.innerHTML = renderMath(item.text);
     card.append(head, body);
     if (item.error) { const error = document.createElement('div'); error.className = 'translation-error'; error.textContent = item.error; card.append(error); }
     if (item.placementReason) { const note = document.createElement('div'); note.className = 'placement-note'; note.textContent = item.placementReason; card.append(note); }
@@ -181,22 +261,35 @@ function renderTranslations(){
   }
 }
 function showResult(){
+  closePreview();
+  confirmBox.classList.add('hidden');
   answerBox.classList.remove('hidden');
   const translated = resultTask === 'translate';
   $('answer-title').textContent = translated ? '翻译结果' : '回答';
-  $('copy').textContent = translated ? '按顺序复制全部译文' : '复制全部回答';
-  $('place').textContent = translated ? '放置未显示的译文' : '选择放置区域 / 重新放置';
+  $('copy').title = translated ? '按顺序复制全部译文' : '复制全部回答';
+  $('copy-label').textContent = translated ? '复制全部' : '复制';
+  $('copy').setAttribute('aria-label', $('copy').title);
+  $('place-label').textContent = translated ? '放置剩余译文' : '放置回答';
   textEl.classList.toggle('hidden', translated);
   translationsEl.classList.toggle('hidden', !translated);
   if (translated) renderTranslations(); else renderAnswer();
   updateControls();
 }
+function selectSource(index){
+  selectedSource = index;
+  Array.from($('source-editors').children).forEach((section,i) => { section.hidden = i !== index; });
+  Array.from($('regions').children).forEach((btn,i) => btn.setAttribute('aria-pressed', String(i === index)));
+  $('editor-scroll').scrollTop = 0;
+}
 function renderEditor(){
+  answerBox.classList.add('hidden');
+  confirmBox.classList.remove('hidden');
   const translated = task === 'translate';
   $('editor-title').textContent = translated ? '确认原文后翻译' : '确认问题后发送';
   $('question-label').textContent = translated ? '术语或补充要求（选填）' : '问题';
-  q.placeholder = translated ? '例如：保留专有名词。也可以留空，最多 300 字。' : '可输入问题，也可录音后检查并修改识别文字，最多 300 字。';
-  $('send').textContent = translated ? '确认并翻译' : '确认发送';
+  q.placeholder = translated ? '补充要求（选填），例如保留专有名词' :
+    pendingImages.length ? '想问什么？留空可直接讲解选区' : '输入问题，或点下方录音…';
+  $('send-label').textContent = translated ? pendingImages.length > 1 ? '翻译全部 ' + pendingImages.length + ' 区' : '确认翻译' : '确认发送';
   $('direction-row').classList.toggle('hidden', !translated);
   const thumbs = $('thumbs'); thumbs.replaceChildren();
   pendingImages.forEach((source, index) => {
@@ -217,36 +310,50 @@ function renderEditor(){
         mark.setAttribute('fill', 'none'); mark.setAttribute('stroke', '#2563eb'); mark.setAttribute('stroke-width', '1'); mark.setAttribute('vector-effect', 'non-scaling-stroke'); preview.append(mark);
       });
     } else { preview = document.createElement('img'); preview.src = source; preview.alt = '圈选的区域 ' + (index + 1); }
-    const caption = document.createElement('figcaption'); caption.textContent = '区域 ' + (index + 1) + (translated && original?.lines?.length ? '（蓝框为识别范围）' : '');
-    figure.append(preview, caption); thumbs.append(figure);
+    const zoom = document.createElement('button'); zoom.type = 'button'; zoom.className = 'zoom-in';
+    zoom.title = '放大查看区域 ' + (index + 1); zoom.setAttribute('aria-label', zoom.title);
+    zoom.onclick = () => openPreview(index); zoom.append(preview);
+    const caption = document.createElement('figcaption'); caption.textContent = '区域 ' + (index + 1) + (translated && original?.lines?.length ? ' · 蓝框为识别范围' : ' · 点击放大');
+    figure.dataset.id = String(index);
+    figure.append(zoom, caption); thumbs.append(figure);
   });
   thumbs.classList.toggle('hidden', pendingImages.length === 0);
   const editors = $('source-editors'); editors.replaceChildren(); editors.classList.toggle('hidden', !translated);
+  const regions = $('regions'); regions.replaceChildren();
   if (translated && sourcesPending) { const hint = document.createElement('p'); hint.className = 'hint'; hint.textContent = '正在本机识别原文，尚未发送到云端…'; editors.append(hint); }
-  if (translated && !sourcesPending) pendingSources.forEach(source => {
+  if (translated && !sourcesPending) pendingSources.forEach((source,index) => {
+    if (pendingSources.length > 1) {
+      const tab = document.createElement('button'); tab.type = 'button'; tab.textContent = String(index + 1);
+      tab.onclick = () => selectSource(index); regions.append(tab);
+    }
     const section = document.createElement('div'); section.className = 'source-editor';
-    const label = document.createElement('label'); label.textContent = '区域 ' + (source.id + 1) + ' 原文（可校正）'; label.htmlFor = 'source-' + source.id;
+    const label = document.createElement('label'); label.textContent = '识别原文'; label.htmlFor = 'source-' + source.id;
+    const figure = Array.from(thumbs.children).find(item => item.dataset.id === String(source.id));
+    if (figure) section.append(figure);
     const input = document.createElement('textarea'); input.id = 'source-' + source.id; input.value = source.text;
     input.placeholder = '取消勾选下方图片翻译后，可在这里填写原文。'; input.dataset.imageMode = String(source.mode === 'image'); input.spellcheck = false;
     input.addEventListener('input', () => { source.text = input.value; });
     const modeLabel = document.createElement('label'); modeLabel.className = 'source-mode';
     const toggle = document.createElement('input'); toggle.type = 'checkbox'; toggle.checked = source.mode === 'image';
-    const modeText = document.createElement('span'); modeText.textContent = '使用本区图片翻译（取消勾选可编辑原文；图片会发送）';
+    const modeText = document.createElement('span'); modeText.textContent = '发送本区图片翻译，关闭可编辑原文';
     toggle.addEventListener('change', () => { source.mode = toggle.checked ? 'image' : 'text'; input.dataset.imageMode = String(toggle.checked); updateControls(); });
     modeLabel.append(toggle, modeText); section.append(label, input, modeLabel);
     if (source.error || source.confidence < 0.8) { const warning = document.createElement('div'); warning.className = 'source-warning'; warning.textContent = source.error || '这段原文识别把握较低，请对照图片校正后再发送。'; section.append(warning); }
     editors.append(section);
   });
-  $('selection-hint').textContent = translated ? '本机识别不上传。确认后发送各区原文；勾选图片翻译的区域才发送图片。补充要求最多 300 字，原文每区最多 12000 字、整批 40000 字；长文建议拆分，单次仍受模型输出和等待时长限制。' :
-    pendingImages.length ? '请检查以上 ' + pendingImages.length + ' 张图片；确认后才会发送，最多 5 张。' : '只有点击发送后，问题才会送往 DeepSeek。';
-  updateCount(); updateControls();
+  if (regions.childElementCount) selectSource(Math.min(selectedSource, pendingSources.length - 1));
+  thumbs.classList.toggle('hidden', !thumbs.childElementCount);
+  $('selection-hint').title = translated ? '确认后发送至 DeepSeek。原文每区最多 12000 字、整批 40000 字，补充要求最多 300 字。' : '点击确认发送或按 Enter 后发往 DeepSeek。';
+  updateControls();
 }
 function resetLocal(reason){
   viewEpoch++;
+  closePreview();
   currentRequestId = null; requestBusy = false; canPlace = false;
   cancelAudio(); cancelRender();
   task = 'ask'; resultTask = 'ask'; selectionId = null; pendingImages = [];
-  pendingSources = []; sourcesPending = false;
+  pendingSources = []; sourcesPending = false; selectedSource = 0;
+  $('regions').replaceChildren();
   raw = ''; translations = []; q.value = ''; $('direction').value = 'auto';
   textEl.replaceChildren(); translationsEl.replaceChildren();
   answerBox.classList.add('hidden'); confirmBox.classList.remove('hidden');
@@ -306,7 +413,7 @@ function b64(buffer){
   return btoa(value);
 }
 async function finishRecording(session){
-  clearTimeout(session.timer); stopTracks(session.stream);
+  clearInterval(session.clock); clearTimeout(session.timer); stopTracks(session.stream);
   if (!isCurrentAudio(session)) return;
   micState = 'processing'; setStatus('识别中…'); updateControls();
   try {
@@ -338,6 +445,8 @@ async function finishRecording(session){
 async function startRecording(source = 'button', replace = false){
   if (micState !== 'idle') return;
   if (requestBusy) { setErr('请先停止当前请求，再开始录音'); return; }
+  closePreview();
+  if (confirmBox.classList.contains('hidden')) renderEditor();
   const session = { epoch: ++audioEpoch, source, replace, stream: null, recorder: null, chunks: [], timer: null, discard: false, stopping: false };
   recSession = session; micState = 'starting'; setErr(''); setStatus('正在打开麦克风…'); updateControls();
   try {
@@ -353,6 +462,12 @@ async function startRecording(source = 'button', replace = false){
     session.recorder.onstop = () => finishRecording(session);
     session.recorder.onerror = () => { if (isCurrentAudio(session)) { cancelAudio(); setErr('录音设备异常，请重试'); setStatus('录音已停止'); } };
     session.recorder.start(); micState = 'recording';
+    const began = performance.now();
+    $('duration').textContent = '0:00';
+    session.clock = setInterval(() => {
+      const elapsed = Math.min(30, Math.floor((performance.now() - began) / 1000));
+      if (isCurrentAudio(session) && micState === 'recording') $('duration').textContent = '0:' + String(elapsed).padStart(2, '0');
+    }, 1000);
     session.timer = setTimeout(() => { if (isCurrentAudio(session)) { stopRecording(); toast('已到 30 秒，录音自动停止'); } }, 30000);
     setStatus(source === 'shortcut' ? '录音中…松开快捷键停止' : '录音中…再次点击停止'); updateControls();
   } catch (error) {
@@ -365,7 +480,7 @@ function stopRecording(){
   if (!session) return;
   if (micState === 'starting') { cancelAudio(); setStatus('录音已取消'); return; }
   if (micState !== 'recording' || session.stopping) return;
-  session.stopping = true; clearTimeout(session.timer); micState = 'processing'; updateControls();
+  session.stopping = true; clearInterval(session.clock); clearTimeout(session.timer); micState = 'processing'; updateControls();
   try { session.recorder.stop(); stopTracks(session.stream); }
   catch (error) { cancelAudio(); setErr('停止录音失败：' + messageOf(error, '请重试')); setStatus('录音已取消'); }
 }
@@ -387,7 +502,9 @@ async function send(){
       (source.mode === 'text' && !source.text.trim()) || Array.from(source.text).length > 12000))) {
     setErr('请确认每区原文：文字翻译不能为空，每区最多 12000 字；无法识别时可选择图片翻译。'); return;
   }
-  if (updateCount() > MAX_QUESTION_CHARS) { setErr(QUESTION_LIMIT_ERROR); q.focus(); return; }
+  if (updateCount() > MAX_QUESTION_CHARS) {
+    setErr(QUESTION_LIMIT_ERROR); q.focus(); q.scrollIntoView({block:'nearest'}); return;
+  }
   const text = q.value.trim();
   if (task === 'translate' && pendingImages.length === 0) { setErr('请先从浮球菜单选择翻译并圈选文字'); return; }
   if (!text && pendingImages.length === 0) { setErr('请先输入问题、录音，或圈选画面'); q.focus(); return; }
@@ -410,7 +527,10 @@ async function stopRequest(){
   const wasBusy = requestBusy;
   currentRequestId = null; requestBusy = false; cancelAudio(); cancelRender();
   if (raw) renderAnswer();
-  if (wasBusy) setStatus('已停止');
+  if (wasBusy) {
+    if (!raw) renderEditor();
+    setStatus(raw ? '已停止' : '已停止，原问题已保留');
+  }
   updateControls();
   try { const result = await window.m1.abort(); if (result && result.ok === false) setErr(result.error || '停止请求失败'); }
   catch (error) { setErr(messageOf(error, '停止请求失败')); }
@@ -438,14 +558,24 @@ $('gear').onclick = async () => { try { await window.m1.openSettings(); } catch 
 $('clear').onclick = () => clearAll(false);
 $('cancel').onclick = () => clearAll(true);
 $('stop').onclick = stopRequest;
-$('hide').onclick = async () => { await stopRequest(); try { await window.m1.hidePanel(); await window.m1.focusShow(); } catch (error) { setErr(messageOf(error, '无法收起')); } };
+$('hide').onclick = async () => {
+  if (micState !== 'idle') { cancelAudio(); setStatus('录音已取消'); }
+  try { await window.m1.hidePanel(); await window.m1.focusShow(); }
+  catch (error) { setErr(messageOf(error, '无法收起')); }
+};
 $('copy').onclick = () => copyText(resultTask === 'translate' ? translations.filter(item => item.text && !item.error).map(item => item.text).join('\n\n') : raw);
-$('edit').onclick = () => { confirmBox.classList.remove('hidden'); renderEditor(); q.focus(); };
+$('edit').onclick = () => { setStatus(''); renderEditor(); q.focus(); };
+$('backAnswer').onclick = () => { showResult(); setStatus('完整结果'); };
 $('place').onclick = () => placeResult();
-q.addEventListener('input', updateCount);
+q.addEventListener('input', () => {
+  updateCount();
+  if (micState === 'idle' && !sourcesPending) setStatus('');
+  $('selection-hint').textContent = privacyHint();
+});
 q.addEventListener('keydown', event => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); send(); } });
 document.addEventListener('keydown', async event => {
   if (event.key !== 'Escape' || event.isComposing || event.repeat) return;
+  if ($('preview').open) { event.preventDefault(); closePreview(); return; }
   event.preventDefault();event.stopPropagation();
   await stopRequest();
   try { await window.m1.hidePanel(); await window.m1.focusShow(); } catch (_) {}
@@ -455,17 +585,20 @@ window.m1.onRec(value => {
   if (value) startRecording('shortcut', false);
   else if (recSession && recSession.source === 'shortcut') stopRecording();
 });
-window.m1.onAppInfo(info => { if (info?.label) { $('app-title').textContent = info.label; document.title = info.label; } });
+window.m1.onAppInfo(info => { if (info?.label) { $('app-title').title = info.label; document.title = info.label; } });
 window.m1.onMicrophone(value => { microphoneId = typeof value?.id === 'string' ? value.id : ''; });
 window.m1.onVoice(() => {
   const hadRequest = requestBusy;
-  resetLocal('点击“开始录音”，录完后确认文字再发送');
+  resetLocal('点录音开始，录完后确认发送');
   if (hadRequest) window.m1.abort().catch(error => setErr(messageOf(error, '停止旧请求失败')));
   q.focus();
 });
 window.m1.onDelta(data => {
   if (!data || data.requestId !== currentRequestId || !requestBusy || resultTask === 'translate' || typeof data.text !== 'string') return;
-  raw += data.text; setStatus('回答中…'); scheduleAnswer(); updateControls();
+  const first = !raw;
+  raw += data.text;
+  if (first && raw) { setStatus('回答中…'); updateControls(); }
+  scheduleAnswer();
 });
 window.m1.onDone(data => {
   if (!data || data.requestId !== currentRequestId || !requestBusy) return;
@@ -491,7 +624,8 @@ window.m1.onNotice(data => {
 });
 window.m1.onState(data => {
   const scene = $('scene'), inShow = !!data?.showing, reliable = data?.tracking === 'slide';
-  scene.textContent = inShow ? (reliable ? '放映 · 页码跟随' : '放映 · 操作保护') : '普通窗口';
+  scene.classList.toggle('live', inShow);
+  scene.textContent = inShow ? (reliable ? '放映跟随' : '放映保护') : '普通窗口';
   scene.title = inShow ? (reliable ? '按实际放映页清除旧内容；请手工核验动画与翻页。' :
     '未取得可靠页码，仍可显示透明文本框；放映导航操作会清除，同页动画也可能清除。') : '';
 });
@@ -505,13 +639,14 @@ window.m1.onLasso(data => {
   sourcesPending = task === 'translate' && !!data?.sourcePending;
   renderEditor();
   if (pendingImages.length === 0) setErr('没有收到有效圈选图片，请重新圈选');
-  else { setStatus(task === 'translate' ? '正在本机识别原文…' : '请确认图片，可补充问题后发送'); if (data.areaRatio > 0.6) setErr('圈选范围较大，请确认图片中没有不希望发送的内容'); }
-  q.focus();
+  else { setStatus(task === 'translate' ? '正在本机识别原文…' : ''); if (data.areaRatio > 0.6) setErr('圈选范围较大，请确认图片中没有不希望发送的内容'); }
+  if (task !== 'translate') q.focus({ preventScroll: true });
 });
 window.m1.onSources(data => {
   if (!data || task !== 'translate' || String(data.selectionId) !== String(selectionId)) return;
   pendingSources = Array.isArray(data.regions) ? data.regions.map(source => ({ ...source, text: String(source.text || ''), mode: source.mode === 'image' ? 'image' : 'text' })) : [];
-  sourcesPending = false; renderEditor(); setStatus('请核对原文与翻译方向，确认后发送');
+  sourcesPending = false; renderEditor(); setStatus('');
+  $('editor-scroll').scrollTop = 0;
 });
 window.m1.onClear(data => resetLocal(clearMessage(data)));
 window.m1.onResult(data => {
